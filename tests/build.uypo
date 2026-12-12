@@ -1,0 +1,43 @@
+// Use a disposable farm and a separately generated Farmer.BuildFence relation.
+Function ExpectBlocked(Plan: Record) -> Text : Write {
+    Before := Construction()
+    Failure := Try { Build(Plan) } On_Stall { "blocked" }
+    Must Failure == "blocked" Else "Expected a stall"
+    Must Construction() == Before Else "Blocked build changed the world"
+    "blocked"
+}
+
+Function CheckFence() -> Text : Write {
+    Initial := Haven.Yard
+    Plan := Player.BuildFence("pasture", "barn")
+    Must Plan.Actor == "player" and Plan.Choice == "build" Else "Wrong intent"
+    Must Plan.Object == "fence" and Plan.Placement == "around" Else "Wrong placement"
+    Must Plan.Material == "wood" and Plan.Source == "barn" Else "Wrong source"
+    Must Plan.Site == "pasture" Else "Wrong target"
+    Must CheckBuild(Plan).Cost == 8 Else "Incorrect cost"
+    Must Haven.Yard == Initial Else "Preview mutated the farm"
+
+    ExpectBlocked(Player.BuildFence("garden", "barn"))
+    ExpectBlocked(Player.BuildFence("pasture", "shed"))
+    Haven.Yard = Initial.Set("Barn", Initial.Barn.Set("Wood", 7))
+    ExpectBlocked(Plan)
+    Haven.Yard = Initial.Set("Pasture", Initial.Pasture.Set("Clear", False))
+    ExpectBlocked(Plan)
+    Haven.Yard = Initial
+    Player.CanBuild = False
+    ExpectBlocked(Plan)
+    Player.CanBuild = True
+    Player.Carpentry = 0
+    ExpectBlocked(Plan)
+    Player.Carpentry = 1
+
+    Build(Plan)
+    View := Perceive().Construction
+    Must View.Barn.Wood == 2 Else "Incorrect inventory"
+    Fence := View.Pasture.Enclosure
+    Must Fence.Builder == "player" and Fence.Amount == 8 Else "Missing labor or materials"
+    Must Fence.Source == "barn" and Fence.Material == "wood" Else "Source not recorded"
+    Must Fence.Object == "fence" and Fence.Placement == "around" and Fence.Site == "pasture" Else "Missing enclosure"
+    ExpectBlocked(Plan)
+    "PASS | fence built once, eight wood used"
+}

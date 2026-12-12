@@ -4,6 +4,10 @@ Structure Farm {
     Feed : Number = 3
     Milk : Number = 0
     Eggs : Number = 0
+    Yard : Record = (
+        Barn = (Name = "barn", Wood = 10),
+        Pasture = (Name = "pasture", Clear = True, Sections = 4, Enclosure = Null)
+    )
 }
 
 Structure Animal {
@@ -21,6 +25,63 @@ Relation Farm.Outcome() -> Text : Read {
     If Self.Day < 3 { "playing" }
     Else If Self.Milk >= 1 and Self.Eggs >= 2 { "won" }
     Else { "lost" }
+}
+
+Structure Farmer {
+    Name : Text = "player"
+    Home : Farm
+    CanBuild : Boolean = True
+    Carpentry : Number = 1
+}
+
+Player := Farmer.New(Home = Haven)
+
+// A generated relation supplies intent. The world owns costs and permissions.
+Function Designs() -> Record : Read {
+    (fence = (Placement = "around", Material = "wood", WoodPerSection = 2, Skill = 1))
+}
+
+Function CheckBuild(Plan: Record) -> Record : Read {
+    Must Haven.Outcome() == "playing" Else "The ferry has arrived."
+    Must Plan.Actor == Player.Name and Plan.Choice == "build" Else "Unknown builder or choice."
+    Must Designs().Has(Plan.Object) Else "No design for that object."
+    Design := Designs().Get(Plan.Object)
+    Yard := Haven.Yard
+    Must Plan.Source == Yard.Barn.Name and Plan.Material == Design.Material Else "Wrong source or material."
+    Must Plan.Site == Yard.Pasture.Name and Plan.Placement == Design.Placement Else "Wrong site or placement."
+    Must Yard.Pasture.Sections > 0 Else "The pasture has no measured boundary."
+    Cost := Yard.Pasture.Sections * Design.WoodPerSection
+    (
+        Cost = Cost,
+        EnoughWood = Yard.Barn.Wood >= Cost,
+        SiteFits = Yard.Pasture.Clear and Yard.Pasture.Enclosure == Null,
+        Able = Player.CanBuild and Player.Carpentry >= Design.Skill
+    )
+}
+
+Function Build(Plan: Record) -> Text : Write {
+    Check := CheckBuild(Plan)
+    Must Check.SiteFits Else "The pasture boundary is blocked or occupied."
+    Must Check.EnoughWood Else "Not enough wood in the barn."
+    Must Check.Able Else "The player cannot build this design."
+    Yard := Haven.Yard
+    StructureBuilt := (
+        Object = Plan.Object, Placement = Plan.Placement, Site = Plan.Site,
+        Material = Plan.Material, Source = Plan.Source, Amount = Check.Cost,
+        Builder = Plan.Actor, Day = Haven.Day
+    )
+    Stock := Yard.Barn.Set("Wood", Yard.Barn.Wood - Check.Cost)
+    Land := Yard.Pasture.Set("Enclosure", StructureBuilt)
+    Message := "Built " + Plan.Object + " " + Plan.Placement + " " + Plan.Site + ". Barn wood remaining: " + Stock.Wood.To_Text()
+    Haven.Yard = Yard.Set("Barn", Stock).Set("Pasture", Land)
+    Message
+}
+
+Function Construction() -> Record : Read {
+    (
+        Actor = Player.Name, CanBuild = Player.CanBuild, Carpentry = Player.Carpentry,
+        Barn = Haven.Yard.Barn, Pasture = Haven.Yard.Pasture, Designs = Designs()
+    )
 }
 
 // The menu and the mutation use the same checks.
@@ -51,6 +112,9 @@ Relation Animal.Status() -> Text : Read {
 
 Function Look() -> Text : Read {
     Summary := "Farm Haven | Day " + Haven.Day.To_Text() + " | Feed " + Haven.Feed.To_Text() + " | Milk " + Haven.Milk.To_Text() + " | Eggs " + Haven.Eggs.To_Text()
+    If Haven.Yard.Pasture.Enclosure != Null {
+        Summary = Summary + " | Pasture: " + Haven.Yard.Pasture.Enclosure.Object + " | Barn wood: " + Haven.Yard.Barn.Wood.To_Text()
+    }
     When Haven.Outcome() {
         "won" => Summary + " | The ferryman takes the order. You made it!"
         "lost" => Summary + " | The ferry leaves without the order."
@@ -69,6 +133,7 @@ Function Perceive() -> Record : Read {
         Goal = "Deliver 1 milk and 2 eggs by day 3. Feed Bess the cow for milk or Pip the hen for an egg. Sleep to collect.",
         Scene = Look(),
         Actions = Actions,
+        Construction = Construction(),
         State = (
             Day = Haven.Day, Feed = Haven.Feed, Milk = Haven.Milk, Eggs = Haven.Eggs,
             BessFed = Bess.FedDay == Haven.Day, PipFed = Pip.FedDay == Haven.Day

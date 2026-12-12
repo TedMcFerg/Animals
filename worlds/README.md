@@ -3,6 +3,10 @@
 Load one world in a fresh workspace. Call `Perceive()` to discover what's
 happening and `Play(command)` to act. The same two calls work in both games.
 
+For requests outside the command list, see [Generating a construction relation](../examples/README.md).
+The farm exposes construction facts and checks. The processor handles the model
+and confidence threshold.
+
 ## Start a farm
 
 From the Animals repository root, substitute the path to your installed
@@ -66,8 +70,9 @@ either world.
 | Goal | Instructions for the player |
 | Status | playing, won or lost |
 | Scene | Same description as Play("look") |
-| Actions | Currently legal moves that change state. Empty after the game ends. |
+| Actions | Currently legal built-in moves that change state. Empty after the game ends. |
 | State | World-specific values, such as Feed or Rings |
+| Construction | Farm only. Builder capabilities, barn stock, pasture, and available designs. |
 
 `Perceive()`, `Play("look")` and `Play("help")` leave game state unchanged.
 Commands ignore casing and surrounding spaces. Unknown commands show help.

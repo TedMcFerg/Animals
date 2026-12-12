@@ -1,0 +1,7 @@
+// Example output for the processor to generate, loaded separately from the world.
+Relation Farmer.BuildFence(Site: Text, Source: Text) -> Record : Read {
+    (
+        Actor = Self.Name, Choice = "build", Object = "fence",
+        Placement = "around", Site = Site, Material = "wood", Source = Source
+    )
+}
