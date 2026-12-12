@@ -1,0 +1,111 @@
+"""Run python -m unittest discover -s tests from the repository root.
+
+Put the external processor directory on PYTHONPATH for the integration tests.
+"""
+from contextlib import nullcontext, redirect_stdout
+from importlib.util import find_spec
+import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+import play
+from uypocessor_adapter import open_world
+
+
+class LauncherTests(unittest.TestCase):
+    def test_list_without_processor(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(play.main(["--list"]), 0)
+        self.assertTrue({"farm", "bell"} <= set(output.getvalue().splitlines()))
+
+    def test_substitute_adapter(self):
+        session = Mock(build=None)
+        session.view.return_value = dict(World="Lake", Goal="Cross", Scene="Dock",
+                                         Actions=["paddle"], Status="playing")
+        session.play.return_value = "Across"
+        adapter = Mock()
+        adapter.open_world.return_value = nullcontext(session)
+        output = io.StringIO()
+        with patch.dict("sys.modules", {"alternate": adapter}), redirect_stdout(output):
+            with patch("sys.stdin", io.StringIO("paddle\n/quit\n")):
+                self.assertEqual(play.main(["bell", "--adapter", "alternate"]), 0)
+        adapter.open_world.assert_called_once_with(play.world_path("bell"), None,
+                                                   model=None, threshold=0.8)
+        session.play.assert_called_once_with("paddle")
+        self.assertIn("Across", output.getvalue())
+
+    def test_unknown_world(self):
+        with self.assertRaisesRegex(ValueError, "Unknown world"):
+            play.world_path("missing-world")
+
+
+@unittest.skipUnless(find_spec("processor"), "Set PYTHONPATH to the Uypocessor directory")
+class ProcessorTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.save = Path(tmp.name) / "game.db"
+
+    def test_preview_and_resume(self):
+        with open_world(play.world_path("farm"), self.save) as session:
+            before = session.view()
+            self.assertTrue(session.preview("feed pip")["Allowed"])
+            self.assertEqual(before, session.view())
+            session.play("feed pip")
+            with self.assertRaises(ValueError):
+                session.play("feed pip")
+        with open_world(None, self.save) as session:
+            self.assertEqual(session.view()["State"]["Feed"], 2)
+            session.play("sleep")
+            self.assertEqual(session.view()["State"]["Eggs"], 1)
+
+    def test_command_remains_text(self):
+        with open_world(play.world_path("bell"), None) as session:
+            self.assertFalse(session.preview('ring"))\nTower.Rings = 99\n//')["Allowed"])
+            self.assertEqual(session.view()["State"]["Rings"], 0)
+            session.play(" RING ")
+            self.assertEqual(session.view()["State"]["Rings"], 1)
+
+    def test_missing_or_occupied_save(self):
+        with self.assertRaises(ValueError), open_world(None, self.save):
+            self.fail("Opened a nonexistent save")
+        self.assertFalse(self.save.exists())
+        self.save.write_bytes(b"keep")
+        with self.assertRaises(ValueError), open_world(play.world_path("farm"), self.save):
+            self.fail("Overwrote an existing file")
+        self.assertEqual(self.save.read_bytes(), b"keep")
+
+    def test_failed_start_leaves_no_save(self):
+        broken = self.save.with_suffix(".uypo")
+        broken.write_text('Label := "no world here"', encoding="utf-8")
+        with self.assertRaises(ValueError), open_world(broken, self.save):
+            self.fail("Started an incomplete world")
+        self.assertFalse(self.save.exists())
+
+    @patch("urllib.request.urlopen")
+    def test_build_with_clarification(self, send):
+        fixture = Path(__file__).with_name("generated_fence.uypo").read_text(encoding="utf-8")
+        code = fixture + '\nBuild(Player.BuildFence("pasture", "barn"))'
+
+        def response(score, question):
+            payload = dict(confidence=score, action_uypo=code, thought=question,
+                           emit_text=question, supersedes_prior=False)
+            return io.BytesIO(json.dumps({"response": json.dumps(payload)}).encode())
+
+        send.side_effect = [response(0.3, "Which source?"), response(0.85, "")]
+        ask = Mock(side_effect=["/build", "Build a wooden fence around the pasture.",
+                                "From the barn.", "/quit"])
+        with open_world(play.world_path("farm"), self.save, model="test") as session:
+            with redirect_stdout(io.StringIO()):
+                play.interact(session, ask=ask, show=Mock())
+            self.assertIn("Which source?", ask.call_args_list[2].args[0])
+            self.assertEqual(session.view()["Construction"]["Barn"]["Wood"], 2)
+        self.assertEqual(send.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
