@@ -93,9 +93,9 @@ def open_world(world, save, *, model=None, threshold=0.8):
                 with closing(engine.db.conn):
                     session = Session(engine, model)
                     if creating:
-                        session._load(world)
                         for name in LOAD_ORDER:
                             session._load(DICTIONARIES / (name + ".uypo"))
+                        session._load(world)
                     view = session._call("Initialize()")
                     fields = {"World", "Goal", "Scene", "Actions", "Status", "State"}
                     if not isinstance(view, dict) or not fields.issubset(view):

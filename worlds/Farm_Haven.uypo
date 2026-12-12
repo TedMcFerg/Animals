@@ -1,0 +1,365 @@
+// Farm Haven | The last crossing
+// New game: python play.py Farm_Haven --save haven.db
+// Other processors: load the four dictionaries first, then this file once.
+// Start with Initialize(). Play("look") and Play("help") are always free.
+
+Structure Holding {
+    Day : Number = 1
+    Status : Text = "playing"
+    Works : Record = (Wood = 4, Enclosure = Null)
+}
+
+Structure Place extends PhysicalObject {
+    Detail : Text
+}
+
+Structure Farmer extends Agent {
+    Home : Holding
+}
+
+Structure Livestock extends Agent {
+    Species : Text
+    FedDay : Number = 0
+    WaterDay : Number = 0
+}
+
+Haven := Holding.New()
+
+// Each path appears at both ends. Travel is free, chores cost energy.
+Yard := Place.New(
+    Name = "yard", Material = "gravel", Location = "haven",
+    Adjacent = ["barn", "pasture", "house", "pond"],
+    Detail = "The dinner bell sways on its post. Pip is in the barn. The pond path leads down to the ferry."
+)
+House := Place.New(
+    Name = "house", Material = "timber", Location = "haven", Adjacent = ["yard"],
+    Detail = "A patch of sunlight crosses the kitchen tiles."
+)
+Barn := Place.New(
+    Name = "barn", Material = "timber", Location = "haven", Adjacent = ["yard", "forest"],
+    Detail = "Pip scratches beside the feed bin. Take feed here for both animals. Cut more hay in the pasture if you run out."
+)
+Pasture := Place.New(
+    Name = "pasture", Material = "soil", Location = "haven", Adjacent = ["yard", "forest", "pond"],
+    Detail = "Hoofprints cut through clover to a gap among the trees. Bess needs feed and pond water on the same day."
+)
+Forest := Place.New(
+    Name = "forest", Material = "soil", Location = "haven", Adjacent = ["pasture", "barn"],
+    Detail = "A windfall lies across the logging track. Gather wood here to stock the barn for a pasture enclosure."
+)
+Pond := Place.New(
+    Name = "pond", Material = "water", Location = "haven", Adjacent = ["yard", "pasture", "landing"],
+    Detail = "Minnows scatter under the dipping stone. Fill the pail here and carry it to Bess."
+)
+Landing := Place.New(
+    Name = "landing", Material = "timber", Location = "haven", Adjacent = ["pond"],
+    Detail = "Nell has a space on the ferry for your crate. Bring one jug of milk and two eggs before the fourth dawn."
+)
+Places := (yard = Yard, house = House, barn = Barn, pasture = Pasture, forest = Forest, pond = Pond, landing = Landing)
+
+Player := Farmer.New(
+    Name = "player", Home = Haven, Location = "yard", LiftKg = 25,
+    Knowledge = ["husbandry", "carpentry"], Skills = (Husbandry = 2, Carpentry = 1),
+    Permissions = ["tend", "gather", "build"],
+    Relationships = (Bess = "keeper", Pip = "keeper", Nell = "supplier"),
+    State = (Energy = 100, Inventory = (feed = 0, water = 0, milk = 0, eggs = 0), Intention = Null)
+)
+Bess := Livestock.New(Name = "Bess", Species = "cow", Location = "pasture", Relationships = (player = "trusts"))
+Pip := Livestock.New(Name = "Pip", Species = "hen", Location = "barn", Relationships = (player = "trusts"))
+Nell := Agent.New(Name = "Nell", Location = "landing", Knowledge = ["ferry route"], Relationships = (player = "customer"))
+
+// Stock held in the world is separate from the quantities in the player's pack.
+Pail := PhysicalObject.New(Name = "pail", Material = "tin", Location = "player", Owner = "player")
+Basket := PhysicalObject.New(Name = "basket", Material = "willow", Location = "player", Owner = "player")
+Bin := PhysicalObject.New(Name = "feed bin", Material = "oak", Location = "barn", Owner = "player")
+Hay := PhysicalObject.New(Name = "rations", Material = "hay", Quantity = 3, UnitMassKg = 2, Location = "barn", Container = "feed bin")
+Nest := PhysicalObject.New(Name = "nest", Material = "straw", Location = "barn")
+Eggs := PhysicalObject.New(Name = "eggs", Material = "egg", Quantity = 0, Location = "barn", Container = "nest")
+Grass := PhysicalObject.New(Name = "clover", Material = "grass", Quantity = 3, Location = "pasture")
+Trough := PhysicalObject.New(Name = "trough", Material = "stone", Location = "pasture")
+Milk := PhysicalObject.New(Name = "milk", Material = "milk", Quantity = 0, Location = "pasture")
+Willow := PhysicalObject.New(Name = "willow", Material = "wood", Location = "pond")
+Spring := PhysicalObject.New(Name = "spring", Material = "water", Location = "pond")
+Oaks := PhysicalObject.New(Name = "oaks", Material = "wood", Location = "forest", Quantity = 6)
+Deadfall := PhysicalObject.New(Name = "windfall", Material = "wood", Location = "forest", UnitMassKg = 4, Quantity = 4)
+Hammer := PhysicalObject.New(Name = "hammer", Material = "iron", Location = "barn", Owner = "player")
+Kettle := PhysicalObject.New(Name = "kettle", Material = "iron", Location = "house")
+Tea := PhysicalObject.New(Name = "tea", Material = "tea", Quantity = 2, Location = "house", Container = "kettle")
+Bell := PhysicalObject.New(Name = "dinner bell", Material = "brass", Location = "yard")
+Ferry := PhysicalObject.New(Name = "ferry", Material = "oak", Location = "landing", Owner = "Nell")
+Crate := PhysicalObject.New(Name = "crate", Material = "wood", Location = "landing", Container = "ferry")
+
+// Reveal local objects by name so another processor can inspect them.
+Contents := (
+    yard = [Bell], house = [Kettle, Tea], barn = [Bin, Hay, Nest, Eggs, Hammer],
+    pasture = [Grass, Trough, Milk], forest = [Oaks, Deadfall],
+    pond = [Willow, Spring], landing = [Ferry, Crate]
+)
+
+Function Nearby() -> List : Read {
+    Names := []
+    Contents.Get(Player.Location).Each(Item) {
+        If Item.Quantity > 0 { Names = Names.Append(Item.Name) }
+    }
+    [Bess, Pip, Nell].Each(Other) {
+        If Other.Location == Player.Location { Names = Names.Append(Other.Name) }
+    }
+    Names
+}
+
+// Rules are authored by the world. Generated proposals cannot set costs.
+FeedHen := ActionRule.New(Intent = "feed", Target = "Pip", Location = "barn", Permission = "tend", Inputs = (feed = 1), EnergyCost = 5)
+FeedCow := ActionRule.New(Intent = "feed", Target = "Bess", Location = "pasture", Permission = "tend", Inputs = (feed = 1), EnergyCost = 10)
+WaterCow := ActionRule.New(Intent = "water", Target = "Bess", Location = "pasture", Inputs = (water = 1), EnergyCost = 5)
+FillPail := ActionRule.New(Intent = "draw", Target = "water", Location = "pond", LiftKg = 8, EnergyCost = 5)
+CutHay := ActionRule.New(Intent = "cut", Target = "hay", Location = "pasture", Permission = "gather", EnergyCost = 15)
+BringWood := ActionRule.New(Intent = "gather", Target = "wood", Location = "forest", Permission = "gather", LiftKg = 16, EnergyCost = 20)
+LeadCow := ActionRule.New(Intent = "lead", Target = "Bess", Location = "forest", Topic = "husbandry", Skill = "Husbandry", Level = 1, EnergyCost = 10)
+Delivery := ActionRule.New(Intent = "deliver", Target = "Nell", Location = "landing", Inputs = (milk = 1, eggs = 2))
+Jobs := (
+    TakeFeed = ActionRule.New(Intent = "take", Target = "feed", Location = "barn", LiftKg = 2),
+    Collect = ActionRule.New(Intent = "collect", Target = "eggs", Location = "barn"),
+    MilkCow = ActionRule.New(Intent = "milk", Target = "Bess", Location = "pasture", Topic = "husbandry", EnergyCost = 5)
+)
+
+Function Pack(Item: Text, Amount: Number) -> Number : Write {
+    Must Amount > 0 Else "There is nothing to collect."
+    Count := Player.Quantity(Item) + Amount
+    Player.State = Player.State.Set("Inventory", Player.State.Inventory.Set(Item, Count))
+    Count
+}
+
+Function Work(Job: ActionRule) -> Record : Write {
+    Must Player.Assess(Job).Allowed Else "The job is unavailable."
+    Player.Choose(Job.Intent, Job.Target)
+    Player.SpendFor(Job)
+}
+
+// The perimeter rule describes function and cost. The processor supplies
+// the name and relation for a wooden enclosure. No build verb is preloaded.
+Function Construction() -> Record : Read {
+    (
+        Actor = Player.Name, CanBuild = Player.HasPermission("build"),
+        Carpentry = Player.SkillLevel("Carpentry"),
+        Barn = (Name = Barn.Name, Wood = Haven.Works.Wood),
+        Pasture = (Name = Pasture.Name, Clear = True, Sections = 4, Enclosure = Haven.Works.Enclosure),
+        Designs = (enclosure = (Placement = "around", Material = "wood", WoodPerSection = 2, Skill = 1))
+    )
+}
+
+Function CheckBuild(Plan: Record) -> Record : Read {
+    Facts := Construction()
+    Rule := Facts.Designs.enclosure
+    Must Haven.Status == "playing" Else "The ferry has left."
+    Must Plan.Actor == Player.Name and Plan.Choice == "build" Else "Unknown builder or choice."
+    Must Plan.Object.Trim() != "" Else "Name the enclosure."
+    Must Plan.Site == Facts.Pasture.Name and Plan.Placement == Rule.Placement Else "Only the pasture perimeter is available."
+    Must Plan.Source == Facts.Barn.Name and Plan.Material == Rule.Material Else "Use wood from the barn."
+    Cost := Facts.Pasture.Sections * Rule.WoodPerSection
+    (
+        Cost = Cost, EnoughWood = Facts.Barn.Wood >= Cost,
+        SiteFits = Facts.Pasture.Clear and Facts.Pasture.Enclosure == Null,
+        Able = Facts.CanBuild and Facts.Carpentry >= Rule.Skill and Player.Knows("carpentry") and Hammer.Durability > 0
+    )
+}
+
+Function Build(Plan: Record) -> Text : Write {
+    Check := CheckBuild(Plan)
+    Must Check.SiteFits Else "The pasture is already enclosed."
+    Must Check.EnoughWood Else "Gather the windfall in the forest first."
+    Must Check.Able Else "Check permission, carpentry and the hammer."
+    Built := (
+        Object = Plan.Object, Site = Plan.Site, Placement = Plan.Placement, Source = Plan.Source,
+        Material = Plan.Material, Amount = Check.Cost, Builder = Player.Name, Day = Haven.Day
+    )
+    Haven.Works = (Wood = Haven.Works.Wood - Check.Cost, Enclosure = Built)
+    "The new " + Plan.Object + " closes the gap. Bess can no longer wander out."
+}
+
+Function Moves() -> List : Read {
+    If Haven.Status != "playing" { Return [] }
+    Here := Player.Location
+    Options := []
+    Places.Get(Here).Adjacent.Each(Destination) {
+        Options = Options.Append("go " + Destination)
+    }
+    If Here == "barn" {
+        If Hay.Quantity > 0 and Player.Assess(Jobs.TakeFeed).Allowed { Options = Options.Append("take feed") }
+        If Pip.FedDay != Haven.Day and Player.Assess(FeedHen).Allowed { Options = Options.Append("feed pip") }
+        If Eggs.Quantity > 0 and Basket.Durability > 0 and Player.Assess(Jobs.Collect).Allowed { Options = Options.Append("collect eggs") }
+    }
+    If Here == "pasture" {
+        If Bess.Location == Here {
+            If Bess.FedDay != Haven.Day and Player.Assess(FeedCow).Allowed { Options = Options.Append("feed bess") }
+            If Bess.WaterDay != Haven.Day and Player.Assess(WaterCow).Allowed { Options = Options.Append("water bess") }
+            If Milk.Quantity > 0 and Player.Assess(Jobs.MilkCow).Allowed { Options = Options.Append("milk bess") }
+        }
+        If Grass.Quantity > 0 and Player.Assess(CutHay).Allowed { Options = Options.Append("cut hay") }
+    }
+    If Here == "forest" {
+        If Deadfall.Quantity > 0 and Player.Assess(BringWood).Allowed { Options = Options.Append("gather wood") }
+        If Bess.Location == Here and Player.Assess(LeadCow).Allowed { Options = Options.Append("lead bess") }
+    }
+    If Here == "pond" and Pail.Durability > 0 and Player.Quantity("water") == 0 and Player.Assess(FillPail).Allowed {
+        Options = Options.Append("draw water")
+    }
+    If Here == "house" and Tea.Quantity > 0 and Player.State.Energy < Player.MaxEnergy {
+        Options = Options.Append("drink tea")
+    }
+    If Here == Nell.Location and Player.Assess(Delivery).Allowed { Options = Options.Append("deliver") }
+    Options.Append("sleep")
+}
+
+Function Look() -> Text : Read {
+    Here := Places.Get(Player.Location)
+    Bag := Player.State.Inventory
+    Line := Format("Day {} | {} | Energy {} | Feed {} | Water {} | Milk {} | Eggs {}", Haven.Day, Here.Name, Player.State.Energy, Bag.feed, Bag.water, Bag.milk, Bag.eggs)
+    If Haven.Status == "won" { Return Line + "  Nell waves from the ferry. Your order is aboard." }
+    If Haven.Status == "lost" { Return Line + "  The ferry is gone. The empty crate waits on the dock." }
+    Detail := Here.Detail
+    If Here == House and Tea.Quantity > 0 { Detail = Detail + " A cup of tea restores 30 energy." }
+    If Here == Barn {
+        Detail = Detail + Format(" Feed bin: {}. Eggs in nest: {}. Wood: {}.", Hay.Quantity, Eggs.Quantity, Haven.Works.Wood)
+        If Pip.FedDay == Haven.Day { Detail = Detail + " Pip has eaten." }
+    }
+    If Here == Pasture {
+        If Bess.Location != Here.Name {
+            Detail = Detail + " Bess followed the trail into the forest. Go there to lead her back."
+        } Else {
+            If Bess.FedDay == Haven.Day { Detail = Detail + " Bess has eaten." }
+            If Bess.WaterDay == Haven.Day { Detail = Detail + " Bess has had water." }
+            If Milk.Quantity > 0 { Detail = Detail + " Bess is ready for milking." }
+        }
+        If Haven.Works.Enclosure != Null { Detail = Detail + " The " + Haven.Works.Enclosure.Object + " closes the gap." }
+    }
+    If Here == Forest {
+        If Deadfall.Quantity == 0 { Detail = "The logging track is clear." }
+        If Bess.Location == Here.Name { Detail = Detail + " Bess is nibbling oak leaves." }
+    }
+    Line + "  " + Detail
+}
+
+Function Perceive() -> Record : Read {
+    (
+        World = "Farm Haven | The last crossing", Status = Haven.Status,
+        Goal = "Deliver one jug of milk and two eggs at the landing by day 3. Start in the barn. Type help for the morning routine.",
+        Scene = Look(), Actions = Moves(), Construction = Construction(),
+        State = (
+            Day = Haven.Day, Location = Player.Location, Exits = Places.Get(Player.Location).Adjacent,
+            Nearby = Nearby(), Equipment = [Pail.Name, Basket.Name],
+            Energy = Player.State.Energy, Feed = Player.Quantity("feed"), Inventory = Player.State.Inventory,
+            Bess = (Location = Bess.Location, Fed = Bess.FedDay == Haven.Day, Watered = Bess.WaterDay == Haven.Day),
+            Pip = (Location = Pip.Location, Fed = Pip.FedDay == Haven.Day),
+            Stock = (Bin = Hay.Quantity, Nest = Eggs.Quantity, Milk = Milk.Quantity, Grass = Grass.Quantity,
+                     Wood = Haven.Works.Wood, Windfall = Deadfall.Quantity, Tea = Tea.Quantity),
+            Enclosure = Haven.Works.Enclosure
+        )
+    )
+}
+
+Function Sleep() -> Text : Write {
+    Must Haven.Status == "playing" Else "The crossing is over."
+    If Haven.Day == 3 {
+        Haven.Day = 4
+        Haven.Status = "lost"
+        Return Look()
+    }
+    News := ""
+    If Pip.FedDay == Haven.Day {
+        Eggs.Quantity = Eggs.Quantity + 1
+        News = "Pip laid an egg. "
+    }
+    If Bess.FedDay == Haven.Day and Bess.WaterDay == Haven.Day {
+        Milk.Quantity = 1
+        News = News + "Bess is ready for milking. "
+    }
+    If Bess.FedDay != Haven.Day and Haven.Works.Enclosure == Null and Bess.Location == "pasture" {
+        Bess.Location = "forest"
+        News = News + "Bess wandered into the forest. "
+    }
+    Haven.Day = Haven.Day + 1
+    Player.Location = "house"
+    Player.Recover(Player.MaxEnergy)
+    News + Look()
+}
+
+Function Play(Command: Text) -> Text : Write {
+    Move := Command.Trim().Lower()
+    If Move == "look" { Return Look() }
+    If Move == "help" {
+        Return "Take one ration at a time at the barn. Feed Pip before each of the first two nights. Collect her eggs in the barn. Draw water at the pond. Feed and water Bess in the pasture on the same day, then milk her the next morning. Sleep anywhere to wake at home. Deliver at the landing before you sleep on day 3."
+    }
+    Must Moves().Contains(Move) Else "Choose a listed move."
+    If Move.Starts_With("go ") {
+        Player.Location = Move.Split(" ").At(1)
+        Return Look()
+    }
+    If Move == "sleep" { Return Sleep() }
+    If Move == "take feed" {
+        Work(Jobs.TakeFeed)
+        Hay.Quantity = Hay.Quantity - 1
+        Pack("feed", 1)
+        Return "You pack one ration. The bin holds " + Hay.Quantity.To_Text() + "."
+    }
+    If Move == "feed pip" {
+        Work(FeedHen)
+        Pip.FedDay = Haven.Day
+        Return "Pip pecks the last grain off your boot."
+    }
+    If Move == "feed bess" {
+        Work(FeedCow)
+        Bess.FedDay = Haven.Day
+        Return "Bess settles beside the trough for the night."
+    }
+    If Move == "draw water" {
+        Work(FillPail)
+        Pack("water", 1)
+        Return "You fill the pail under the willow."
+    }
+    If Move == "water bess" {
+        Work(WaterCow)
+        Bess.WaterDay = Haven.Day
+        Return "Bess drinks from the trough."
+    }
+    If Move == "cut hay" {
+        Work(CutHay)
+        Grass.Quantity = Grass.Quantity - 1
+        Pack("feed", 1)
+        Return "You tie up one ration of fresh clover."
+    }
+    If Move == "gather wood" {
+        Work(BringWood)
+        Haven.Works = Haven.Works.Set("Wood", Haven.Works.Wood + Deadfall.Quantity)
+        Deadfall.Quantity = 0
+        Return "You haul four pieces of oak to the barn and return along the logging track."
+    }
+    If Move == "lead bess" {
+        Work(LeadCow)
+        Bess.Location = "pasture"
+        Player.Location = "pasture"
+        Return "Bess follows you back. " + Look()
+    }
+    If Move == "drink tea" {
+        Player.Recover(30)
+        Tea.Quantity = Tea.Quantity - 1
+        Return "Warm tea. Energy: " + Player.State.Energy.To_Text()
+    }
+    If Move == "collect eggs" {
+        Work(Jobs.Collect)
+        Pack("eggs", Eggs.Quantity)
+        Eggs.Quantity = 0
+        Return "You tuck the eggs into your basket."
+    }
+    If Move == "milk bess" {
+        Work(Jobs.MilkCow)
+        Pack("milk", 1)
+        Milk.Quantity = 0
+        Return "You cork a jug of milk."
+    }
+    If Move == "deliver" {
+        Work(Delivery)
+        Haven.Status = "won"
+        Return Look()
+    }
+    Stall(Reason = "Unknown_Action", Detail = "No handler for this move.")
+}

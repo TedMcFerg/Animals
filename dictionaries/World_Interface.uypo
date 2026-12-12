@@ -1,7 +1,7 @@
 // Load a single world and all files in dictionaries/. For example,
-// python processor.py --db new.db --load worlds/farm.uypo --load dictionaries
+// python processor.py --db new.db --load dictionaries --load worlds/Farm_Haven.uypo
 // For processors without directory loading, load Physical_Dictionary,
-// Agent_Dictionary, Action_Dictionary and World_Interface in that order after the world.
+// Agent_Dictionary, Action_Dictionary and World_Interface in that order before the world.
 // Resume an existing save by reopening the workspace without --load.
 // Initialize() reads the loaded game. Never reload a world to resume a save.
 //

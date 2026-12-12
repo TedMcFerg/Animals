@@ -86,6 +86,52 @@ class ProcessorTests(unittest.TestCase):
             self.fail("Started an incomplete world")
         self.assertFalse(self.save.exists())
 
+    def test_haven_delivery_after_resume(self):
+        with open_world(play.world_path("Farm_Haven"), self.save) as game:
+            for move in ("go barn", "take feed", "take feed", "feed pip", "go yard",
+                         "go pond", "draw water", "go pasture", "feed bess", "water bess", "sleep"):
+                game.play(move)
+            morning = game.view()
+        with open_world(None, self.save) as game:
+            self.assertEqual(game.view(), morning)
+            for move in ("go yard", "go pasture", "milk bess", "go yard", "go barn",
+                         "take feed", "feed pip", "sleep", "go yard", "go barn",
+                         "collect eggs", "go yard", "go pond", "go landing", "deliver"):
+                game.play(move)
+            self.assertEqual(game.view()["Status"], "won")
+            self.assertEqual(game.view()["Actions"], [])
+
+    def test_haven_stray_and_missed_crossing(self):
+        with open_world(play.world_path("Farm_Haven"), None) as game:
+            self.assertFalse(game.preview("go landing")["Allowed"])
+            game.play("sleep")
+            self.assertEqual(game.view()["State"]["Bess"]["Location"], "forest")
+            for move in ("go yard", "go barn", "go forest", "lead bess", "cut hay", "feed bess"):
+                game.play(move)
+            self.assertEqual(game.view()["State"]["Bess"]["Location"], "pasture")
+            self.assertNotIn("feed bess", game.view()["Actions"])
+            game.play("sleep")
+            game.play("sleep")
+            self.assertEqual(game.view()["Status"], "lost")
+            self.assertEqual(game.view()["Actions"], [])
+
+    def test_haven_enclosure_changes_overnight_behavior(self):
+        with open_world(play.world_path("Farm_Haven"), self.save) as game:
+            game._load(Path(__file__).with_name("generated_fence.uypo"))
+            plan = 'Player.BuildFence("pasture", "barn")'
+            self.assertFalse(game._call(f"Evaluate({plan}).Allowed"))
+            for move in ("go barn", "go forest", "gather wood"):
+                game.play(move)
+            self.assertNotIn("gather wood", game.view()["Actions"])
+            game._call(f"Apply({plan})")
+        with open_world(None, self.save) as game:
+            self.assertFalse(game._call(f"Evaluate({plan}).Allowed"))
+            game.play("sleep")
+            state = game.view()["State"]
+            self.assertEqual(state["Bess"]["Location"], "pasture")
+            self.assertEqual(state["Stock"]["Wood"], 0)
+            self.assertEqual(state["Enclosure"]["Amount"], 8)
+
     @patch("urllib.request.urlopen")
     def test_build_with_clarification(self, send):
         fixture = Path(__file__).with_name("generated_fence.uypo").read_text(encoding="utf-8")

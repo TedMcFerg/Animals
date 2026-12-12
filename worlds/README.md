@@ -1,13 +1,42 @@
 # One file per world
 
 Load one world in a fresh workspace. Call `Perceive()` to discover what's
-happening and `Play(command)` to act. The same two calls work in both games.
+happening and `Play(command)` to act. The same two calls work in all three worlds.
 
 For requests outside the command list, see [Generating a construction relation](../examples/README.md).
 The farm exposes construction facts and checks. The processor handles the model
 and confidence threshold.
 
-## Start a farm
+## Farm Haven | The last crossing
+
+For the larger farm, put the processor directory on PYTHONPATH or pass
+`--processor /path/to/processor.py` to the launcher.
+
+```sh
+python play.py Farm_Haven --save haven.db
+python play.py --resume haven.db
+```
+
+Run the second command after quitting the first session. To use a different
+processor, load the dictionaries in the order given in World_Interface.uypo
+**before** loading Farm_Haven.uypo. The world creates its agents, physical
+objects and action rules at startup.
+
+Start with `go barn` and `take feed`. Feed Pip on both of the first two days.
+Bess needs feed and water on the same day to produce milk overnight. She may
+wander into the forest if she goes unfed. Bring the order to Nell at the
+landing by the end of day three. Type `help` for instructions and `/state`
+to inspect supplies, nearby objects and the animals.
+
+Optional construction uses the processor's existing model integration.
+Gather the windfall in the forest to bring the barn stock to eight wood.
+With `--model` enabled, use `/build` to request a wooden enclosure around
+the pasture using wood from the barn. The game only needs the model for
+generating that relation. For a deterministic test, load
+`tests/generated_fence.uypo` after the world and use
+`Apply(Player.BuildFence("pasture", "barn"))` in the processor.
+
+## Original farm demo
 
 From the Animals repository root, substitute the path to your installed
 Uypocode v6 processor. These examples use the Python Uypocessor CLI with
