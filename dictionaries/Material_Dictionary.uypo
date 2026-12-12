@@ -1,0 +1,81 @@
+// Material traits describe possible uses. Only world rules identify available
+// stock. A timber building and a pile of lumber can share traits without
+// sharing inventory. Quantities and recipes use game units, not physical mass.
+Dictionary Material_Dictionary {
+    Version = "0.1.0"
+    Mode = Strict
+
+    Function MaterialInfo(Name: Text) -> Record : Read {
+        Key := Name.Trim().Lower()
+        Profile := When Key {
+            "wood", "oak", "timber", "plank" => (Family = "wood", Traits = ["rigid", "workable", "combustible"], Uses = ["structure", "enclosure"])
+            "willow" => (Family = "wood", Traits = ["flexible", "weavable"], Uses = ["basketry"])
+            "fiber", "straw" => (Family = "fiber", Traits = ["flexible", "dry"], Uses = ["weaving", "bedding"])
+            "grass" => (Family = "plant", Traits = ["cuttable", "perishable"], Uses = ["forage", "haymaking"])
+            "hay" => (Family = "plant", Traits = ["dry", "edible"], Uses = ["livestock feed"])
+            "soil" => (Family = "earth", Traits = ["loose", "retains moisture"], Uses = ["cultivation"])
+            "stone" => (Family = "mineral", Traits = ["rigid", "brittle"], Uses = ["masonry", "trough"])
+            "gravel" => (Family = "mineral", Traits = ["granular", "draining"], Uses = ["path"])
+            "iron" => (Family = "metal", Traits = ["rigid", "heavy"], Uses = ["toolmaking", "hardware"])
+            "brass" => (Family = "metal", Traits = ["rigid", "resonant"], Uses = ["bell", "hardware"])
+            "tin" => (Family = "metal", Traits = ["malleable"], Uses = ["container"])
+            "water" => (Family = "liquid", Traits = ["pourable"], Uses = ["watering", "irrigation"])
+            "tea" => (Family = "drink", Traits = ["pourable"], Uses = ["refreshment"])
+            "milk" => (Family = "produce", Traits = ["pourable", "perishable"], Uses = ["delivery", "food"])
+            "egg" => (Family = "produce", Traits = ["fragile", "perishable"], Uses = ["delivery", "food"])
+            Else => Stall(Reason = "Unknown_Material", Detail = "No material definition for " + Key)
+        }
+        Profile.Set("Name", Key)
+    }
+
+    Function MaterialSupports(Name: Text, Purpose: Text) -> Boolean : Read {
+        MaterialInfo(Name).Uses.Contains(Purpose.Trim().Lower())
+    }
+
+    Relation PhysicalObject.MaterialProfile() -> Record : Read {
+        MaterialInfo(Self.Material)
+    }
+
+    Relation PhysicalObject.SuitableFor(Purpose: Text) -> Boolean : Read {
+        Self.Validate()
+        Self.Quantity > 0 and Self.Durability > 0 and MaterialSupports(Self.Material, Purpose)
+    }
+
+    // Wear is explicit. Inspecting an object or previewing a recipe never ages it.
+    Relation PhysicalObject.Wear(Points: Number) -> Number : Write {
+        Self.Validate()
+        Must Points > 0 Else "Wear must be positive."
+        Must Self.Quantity > 0 and Self.Durability > 0 Else "No usable object."
+        Self.Durability = (Self.Durability - Points).Max(0)
+        Self.Durability
+    }
+
+    // Return proposed values. The world commits them only after checking
+    // ownership, tools, location and permission.
+    Function RemainingMaterial(Name: Text, Available: Number, Needed: Number) -> Number : Read {
+        MaterialInfo(Name)
+        Check := Supply(Name, "stock", Available, Needed)
+        Must Check.Enough Else "Insufficient material."
+        Available - Needed
+    }
+
+    Function MaterialRecipe(Process: Text) -> Record : Read {
+        When Process.Trim().Lower() {
+            "dry grass" => (Input = "grass", Required = 1, Output = "hay", Yield = 1)
+            "saw wood" => (Input = "wood", Required = 1, Output = "plank", Yield = 2)
+            Else => Stall(Reason = "Unknown_Process", Detail = "No recipe for " + Process)
+        }
+    }
+
+    // Example: TransformStock((wood = 3), "saw wood", 2) returns
+    // (wood = 1, plank = 4). Keys in material stock are lowercase.
+    Function TransformStock(Stock: Record, Process: Text, Batches: Number) -> Record : Read {
+        Must Batches > 0 and Batches % 1 == 0 Else "Use whole positive batches."
+        Recipe := MaterialRecipe(Process)
+        Must Stock.Has(Recipe.Input) Else "Missing input material."
+        Left := RemainingMaterial(Recipe.Input, Stock.Get(Recipe.Input), Recipe.Required * Batches)
+        Prior := If Stock.Has(Recipe.Output) { Stock.Get(Recipe.Output) } Else { 0 }
+        Must Prior >= 0 Else "Invalid output stock."
+        Stock.Set(Recipe.Input, Left).Set(Recipe.Output, Prior + Recipe.Yield * Batches)
+    }
+}

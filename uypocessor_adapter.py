@@ -5,8 +5,51 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 
-DICTIONARIES = Path(__file__).resolve().parent / "dictionaries"
-LOAD_ORDER = ("Physical_Dictionary", "Agent_Dictionary", "Action_Dictionary", "World_Interface")
+MANIFEST = Path(__file__).resolve().with_name("World_Manifest.json")
+CAPABILITIES = {"stateful_workspace", "instance_references", "relations", "records", "lists",
+                "persistent_workspace", "semantic_generation", "productive_stalls"}
+
+
+def _program(world):
+    """Resolve paths relative to the manifest, regardless of the working directory.
+
+    A standalone .uypo script selects a different entry with the bundled
+    dictionaries. An explicit manifest supplies its own complete load order.
+    """
+    explicit = world.suffix == ".json"
+    manifest = world if explicit else MANIFEST
+    root = manifest.resolve().parent
+    spec = json.loads(manifest.read_text(encoding="utf-8"))
+    if not isinstance(spec, dict) or spec.get("manifest_version") != 1:
+        raise ValueError("Expected world manifest version 1.")
+    if (spec.get("language"), spec.get("language_version")) != ("Uypocode", "6.0"):
+        raise ValueError("This adapter requires Uypocode 6.0.")
+    if spec.get("entry_function") != "Initialize":
+        raise ValueError("The world must export Initialize().")
+    capabilities = spec.get("capabilities")
+    required = capabilities.get("required") if isinstance(capabilities, dict) else None
+    if not isinstance(required, list) or not all(isinstance(x, str) for x in required):
+        raise ValueError("Expected a list of required capabilities.")
+    missing = set(required) - CAPABILITIES
+    if missing:
+        raise ValueError("Unsupported capabilities: " + ", ".join(sorted(missing)))
+
+    def resolve(name):
+        if not isinstance(name, str) or Path(name).is_absolute():
+            raise ValueError("Expected a relative Uypocode path.")
+        path = (root / name).resolve()
+        if not path.is_relative_to(root) or path.suffix != ".uypo" or not path.is_file():
+            raise ValueError(f"Invalid or missing Uypocode file in manifest: {name}")
+        return path
+
+    dependencies = spec.get("dependencies")
+    if not isinstance(dependencies, list):
+        raise ValueError("Expected an ordered list of dependencies.")
+    files = [resolve(name) for name in dependencies]
+    files.append(resolve(spec.get("entry")) if explicit else world.resolve())
+    if len(set(files)) != len(files):
+        raise ValueError("Each program file must be loaded only once.")
+    return files
 
 
 def _result(row):
@@ -80,6 +123,7 @@ def open_world(world, save, *, model=None, threshold=0.8):
         creating = world is not None
         try:
             if creating:
+                files = _program(world)
                 try:
                     path.touch(exist_ok=False)
                 except FileExistsError:
@@ -93,9 +137,8 @@ def open_world(world, save, *, model=None, threshold=0.8):
                 with closing(engine.db.conn):
                     session = Session(engine, model)
                     if creating:
-                        for name in LOAD_ORDER:
-                            session._load(DICTIONARIES / (name + ".uypo"))
-                        session._load(world)
+                        for source in files:
+                            session._load(source)
                     view = session._call("Initialize()")
                     fields = {"World", "Goal", "Scene", "Actions", "Status", "State"}
                     if not isinstance(view, dict) or not fields.issubset(view):

@@ -14,7 +14,7 @@ Can a processor run an unfamiliar world, understand a player's request, and exte
 
 ## Prepare a run
 
-Use the [Farm Haven world](worlds/Farm_Haven.uypo) at the revision under test. Start **each numbered case** with a fresh workspace and conversation unless it explicitly calls for a restart. Load [Physical](dictionaries/Physical_Dictionary.uypo), [Agent](dictionaries/Agent_Dictionary.uypo), [Action](dictionaries/Action_Dictionary.uypo) and [World Interface](dictionaries/World_Interface.uypo) in that order, then the world. The launcher does this for new games.
+Use the [Farm Haven world](worlds/Farm_Haven.uypo) at the revision under test. Start **each numbered case** with a fresh workspace and conversation unless it explicitly calls for a restart. Load [Physical](dictionaries/Physical_Dictionary.uypo), [Material](dictionaries/Material_Dictionary.uypo), [Agent](dictionaries/Agent_Dictionary.uypo), [Action](dictionaries/Action_Dictionary.uypo) and [World Interface](dictionaries/World_Interface.uypo) in that order, then the world. The launcher does this for new games.
 
 For a direct offline run with the reference Python processor, use a fresh database filename for each case.
 

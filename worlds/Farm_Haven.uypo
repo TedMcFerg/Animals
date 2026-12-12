@@ -1,6 +1,6 @@
 // Farm Haven | The last crossing
 // New game: python play.py Farm_Haven --save haven.db
-// Other processors: load the four dictionaries first, then this file once.
+// Other processors: load dependencies in World_Manifest.json order, then this file once.
 // Start with Initialize(). Play("look") and Play("help") are always free.
 
 Structure Holding {
@@ -155,6 +155,7 @@ Function CheckBuild(Plan: Record) -> Record : Read {
     Must Plan.Object.Trim() != "" Else "Name the enclosure."
     Must Plan.Site == Facts.Pasture.Name and Plan.Placement == Rule.Placement Else "Only the pasture perimeter is available."
     Must Plan.Source == Facts.Barn.Name and Plan.Material == Rule.Material Else "Use wood from the barn."
+    Must MaterialSupports(Plan.Material, "enclosure") Else "Material unsuitable for the perimeter."
     Cost := Facts.Pasture.Sections * Rule.WoodPerSection
     (
         Cost = Cost, EnoughWood = Facts.Barn.Wood >= Cost,
@@ -172,7 +173,8 @@ Function Build(Plan: Record) -> Text : Write {
         Object = Plan.Object, Site = Plan.Site, Placement = Plan.Placement, Source = Plan.Source,
         Material = Plan.Material, Amount = Check.Cost, Builder = Player.Name, Day = Haven.Day
     )
-    Haven.Works = (Wood = Haven.Works.Wood - Check.Cost, Enclosure = Built)
+    Left := RemainingMaterial(Plan.Material, Haven.Works.Wood, Check.Cost)
+    Haven.Works = (Wood = Left, Enclosure = Built)
     "The new " + Plan.Object + " closes the gap. Bess can no longer wander out."
 }
 

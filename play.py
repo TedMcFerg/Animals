@@ -1,6 +1,7 @@
 """Play a Uypocode world from the terminal.
 
     python play.py --list
+    python play.py World_Manifest.json --processor /path/to/processor.py
     python play.py farm --processor /path/to/processor.py --save farm.db
     python play.py --resume farm.db --processor /path/to/processor.py
     python play.py farm --model YOUR_LOCAL_MODEL
@@ -25,8 +26,8 @@ def world_path(name):
     path = Path(name)
     if not path.suffix and path.name == name:
         path = WORLDS / (name + ".uypo")
-    if path.suffix != ".uypo" or not path.is_file():
-        raise ValueError(f"Unknown world {name!r}. Use --list or a path to a .uypo file.")
+    if path.suffix not in (".uypo", ".json") or not path.is_file():
+        raise ValueError(f"Unknown world {name!r}. Use --list or a trusted .uypo or .json file.")
     return path.resolve()
 
 
@@ -82,7 +83,7 @@ def interact(session, ask=input, show=print):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("world", nargs="?", help="Bundled world name or trusted .uypo path")
+    parser.add_argument("world", nargs="?", help="Bundled name, .uypo file or trusted .json manifest")
     parser.add_argument("--list", action="store_true", help="List bundled worlds and exit")
     saves = parser.add_mutually_exclusive_group()
     saves.add_argument("--save", type=Path, help="Create a new save and persist every turn")

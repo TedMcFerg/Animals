@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import play
-from uypocessor_adapter import open_world
+from uypocessor_adapter import MANIFEST, _program, open_world
 
 
 class LauncherTests(unittest.TestCase):
@@ -37,6 +37,30 @@ class LauncherTests(unittest.TestCase):
                                                    model=None, threshold=0.8)
         session.play.assert_called_once_with("paddle")
         self.assertIn("Across", output.getvalue())
+
+    def test_manifest_order_and_relative_paths(self):
+        self.assertEqual(play.world_path(str(MANIFEST)), MANIFEST)
+        spec = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        self.assertEqual(_program(MANIFEST),
+                         [MANIFEST.parent / name for name in [*spec["dependencies"], spec["entry"]]])
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "bundle"
+            bundle.mkdir()
+            manifest = bundle / "world.json"
+            for name in ("first.uypo", "second.uypo", "start.uypo"):
+                (bundle / name).touch()
+            (root / "outside.uypo").touch()
+            spec.update(entry="start.uypo", dependencies=["second.uypo", "first.uypo"])
+            manifest.write_text(json.dumps(spec), encoding="utf-8")
+            self.assertEqual([p.name for p in _program(manifest)],
+                             ["second.uypo", "first.uypo", "start.uypo"])
+            for bad in (dict(entry="../outside.uypo"), dict(dependencies=["missing.uypo"]),
+                        dict(dependencies=["start.uypo"]), dict(language_version="999"),
+                        dict(capabilities={"required": ["missing"]}), dict(entry_function="Delete")):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    manifest.write_text(json.dumps({**spec, **bad}), encoding="utf-8")
+                    _program(manifest)
 
     def test_unknown_world(self):
         with self.assertRaisesRegex(ValueError, "Unknown world"):
@@ -85,6 +109,35 @@ class ProcessorTests(unittest.TestCase):
         with self.assertRaises(ValueError), open_world(broken, self.save):
             self.fail("Started an incomplete world")
         self.assertFalse(self.save.exists())
+
+    def test_manifest_materials_and_resume(self):
+        with open_world(MANIFEST, self.save) as game:
+            self.assertIn("Farm Haven", game.view()["World"])
+            self.assertEqual(game._call("Barn.MaterialProfile().Family"), "wood")
+            self.assertTrue(game._call('Deadfall.SuitableFor("enclosure")'))
+            self.assertFalse(game._call('Spring.SuitableFor("enclosure")'))
+            self.assertEqual(game._call("Hammer.Wear(30)"), 70)
+        with open_world(None, self.save) as game:
+            self.assertEqual(game._call("Hammer.Durability"), 70)
+            self.assertEqual(game._call("Hammer.Wear(100)"), 0)
+            self.assertFalse(game._call('Hammer.SuitableFor("hardware")'))
+
+    def test_material_recipes_are_read_only(self):
+        with open_world(MANIFEST, None) as game:
+            before = game.view()
+            game._call("Stock := (wood = 3, plank = 1, hay = 4)")
+            self.assertEqual(game._call('TransformStock(Stock, "saw wood", 2)'),
+                             {"wood": 1, "plank": 5, "hay": 4})
+            self.assertEqual(game._call('TransformStock((grass = 1), "dry grass", 1)'),
+                             {"grass": 0, "hay": 1})
+            for expr in ('TransformStock(Stock, "saw wood", 4)',
+                         'TransformStock(Stock, "saw wood", 0.5)',
+                         'TransformStock(Stock, "unknown", 1)',
+                         'RemainingMaterial("wood", 3, -1)', 'MaterialInfo("unknown")'):
+                with self.subTest(expr=expr), self.assertRaises(ValueError):
+                    game._call(expr)
+            self.assertEqual(game._call("Stock.wood"), 3)
+            self.assertEqual(game.view(), before)
 
     def test_haven_delivery_after_resume(self):
         with open_world(play.world_path("Farm_Haven"), self.save) as game:

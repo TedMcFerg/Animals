@@ -1,0 +1,20 @@
+{
+  "manifest_version": 1,
+  "name": "Farm Haven",
+  "version": "0.1.0",
+  "language": "Uypocode",
+  "language_version": "6.0",
+  "entry": "worlds/Farm_Haven.uypo",
+  "dependencies": [
+    "dictionaries/Physical_Dictionary.uypo",
+    "dictionaries/Material_Dictionary.uypo",
+    "dictionaries/Agent_Dictionary.uypo",
+    "dictionaries/Action_Dictionary.uypo",
+    "dictionaries/World_Interface.uypo"
+  ],
+  "entry_function": "Initialize",
+  "capabilities": {
+    "required": ["stateful_workspace", "instance_references", "relations", "records", "lists"],
+    "optional": ["persistent_workspace", "semantic_generation", "productive_stalls"]
+  }
+}

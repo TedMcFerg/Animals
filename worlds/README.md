@@ -13,14 +13,34 @@ For the larger farm, put the processor directory on PYTHONPATH or pass
 `--processor /path/to/processor.py` to the launcher.
 
 ```sh
-python play.py Farm_Haven --save haven.db
+python play.py World_Manifest.json --save haven.db
 python play.py --resume haven.db
 ```
 
-Run the second command after quitting the first session. To use a different
-processor, load the dictionaries in the order given in World_Interface.uypo
-**before** loading Farm_Haven.uypo. The world creates its agents, physical
-objects and action rules at startup.
+Run the second command after quitting the first session. The shorthand
+`python play.py Farm_Haven` also works. For an existing save, use
+`--resume` alone to keep the original rules and state.
+
+### Loading a world from a manifest
+
+[World_Manifest.json](../World_Manifest.json) is the launch description for Farm Haven.
+Resolve each dependency relative to the JSON file, load them in array order,
+load the entry file once, then call the named entry function with no arguments.
+The reference adapter supports manifest version 1, Uypocode 6.0 and `Initialize()`.
+Use trusted files only. Paths must stay inside the manifest directory.
+A bare `.uypo` path uses the bundled dependency list with that script as the entry.
+A different processor can read the manifest directly. No Python adapter is
+required to interpret the world. Model features are optional.
+
+The [material dictionary](../dictionaries/Material_Dictionary.uypo) distinguishes
+what a material can do from how much stock is available. In a processor console,
+try `Barn.MaterialProfile()` and `Deadfall.SuitableFor("enclosure")`. A building
+made of timber does not add lumber to the barn stock. For a recipe preview,
+`TransformStock((wood = 3), "saw wood", 2)` returns one wood and four planks.
+Only a world action can commit that result to game inventory. The `Wear`
+relation changes an object's durability explicitly.
+
+### Playing Farm Haven
 
 Start with `go barn` and `take feed`. Feed Pip on both of the first two days.
 Bess needs feed and water on the same day to produce milk overnight. She may
