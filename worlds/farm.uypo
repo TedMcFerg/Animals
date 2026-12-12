@@ -1,0 +1,77 @@
+// A new game. Load once into a fresh workspace.
+Structure Farm {
+    Day : Number = 1
+    Feed : Number = 3
+    Milk : Number = 0
+    Eggs : Number = 0
+}
+
+Structure Animal {
+    Home : Farm
+    Name : Text
+    Species : Text
+    FedDay : Number = 0
+}
+
+Relation Animal.Feed() -> Text : Write {
+    F := Self.Home
+    Must F.Day < 3 Else "The ferry has arrived."
+    Must Self.FedDay < F.Day Else "Already fed today."
+    Must F.Feed > 0 Else "The feed bin is empty."
+    F.Feed = F.Feed - 1
+    Self.FedDay = F.Day
+    Self.Name + " eats. Rations left: " + F.Feed.To_Text()
+}
+
+Relation Animal.Status() -> Text : Read {
+    If Self.FedDay == Self.Home.Day {
+        Self.Name + " fed"
+    } Else {
+        Self.Name + " foraging"
+    }
+}
+
+Haven := Farm.New()
+Bess := Animal.New(Home = Haven, Name = "Bess", Species = "cow")
+Pip := Animal.New(Home = Haven, Name = "Pip", Species = "hen")
+
+Function Look() -> Text : Read {
+    Summary := "Farm Haven | Day " + Haven.Day.To_Text() + " | Feed " + Haven.Feed.To_Text() + " | Milk " + Haven.Milk.To_Text() + " | Eggs " + Haven.Eggs.To_Text()
+    If Haven.Day == 3 {
+        If Haven.Milk >= 1 and Haven.Eggs >= 2 {
+            Summary + " | The ferryman takes the order. You made it!"
+        } Else {
+            Summary + " | The ferry leaves without the order."
+        }
+    } Else {
+        Summary + " | " + Bess.Status() + ", " + Pip.Status()
+    }
+}
+
+Function Sleep() -> Text : Write {
+    Must Haven.Day < 3 Else "The ferry has already left."
+    CowNews := If Bess.FedDay == Haven.Day {
+        Haven.Milk = Haven.Milk + 1
+        "Bess gives a jug of milk."
+    } Else {
+        "Bess grazes."
+    }
+    HenNews := If Pip.FedDay == Haven.Day {
+        Haven.Eggs = Haven.Eggs + 1
+        "Pip lays an egg."
+    } Else {
+        "Pip hunts for bugs."
+    }
+    Haven.Day = Haven.Day + 1
+    CowNews + " " + HenNews + " " + Look()
+}
+
+Function Play(Command: Text) -> Text : Write {
+    When Command.Trim().Lower() {
+        "look" => Look()
+        "feed bess" => Bess.Feed()
+        "feed pip" => Pip.Feed()
+        "sleep" => Sleep()
+        Else => "Deliver 1 milk and 2 eggs by day 3. Feed Bess the cow for milk or Pip the hen for an egg. Sleep to collect. Commands: look, feed bess, feed pip, sleep."
+    }
+}

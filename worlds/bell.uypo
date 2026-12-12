@@ -1,0 +1,23 @@
+// Same entry point as the farm. No farm definitions or dependencies.
+Structure Bell {
+    Rings : Number = 0
+}
+
+Tower := Bell.New()
+
+Function Look() -> Text : Read {
+    "Bell tower | Rings " + Tower.Rings.To_Text()
+}
+
+Function Ring() -> Text : Write {
+    Tower.Rings = Tower.Rings + 1
+    "Clang! " + Look()
+}
+
+Function Play(Command: Text) -> Text : Write {
+    When Command.Trim().Lower() {
+        "look" => Look()
+        "ring" => Ring()
+        Else => "You are in a bell tower. Commands: look, ring."
+    }
+}
