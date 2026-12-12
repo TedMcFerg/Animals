@@ -1,7 +1,7 @@
 // Load a single world and all files in dictionaries/. For example,
 // python processor.py --db new.db --load dictionaries --load worlds/Farm_Haven.uypo
 // For processors without directory loading, load Physical_Dictionary, Material_Dictionary,
-// Agent_Dictionary, Action_Dictionary and World_Interface in that order before the world.
+// Agent_Dictionary, Action_Dictionary, World_Interface and Semantic_Interface before the world.
 // Resume an existing save by reopening the workspace without --load.
 // Initialize() reads the loaded game. Never reload a world to resume a save.
 //
@@ -23,7 +23,7 @@ Dictionary World_Interface {
         Observer : Text = "player"
     }
 
-    // Keep the world's original Perceive() binding. Both demo worlds have
+    // Keep the world's original Perceive() binding. The bundled worlds have
     // one observer. Reject other viewpoints rather than exposing their data.
     Relation WorldAccess.Perceive(Observer: Text) -> Record : Read {
         Must Observer == Self.Observer Else "Unknown observer."

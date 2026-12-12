@@ -1,0 +1,51 @@
+// Load after any fresh bundled world and call CheckSemantic(). No model needed.
+Function CheckSemantic() -> Text : Read {
+    Before := Initialize()
+    Move := Before.Actions.At(0)
+    Request := SemanticRequest("turn-1", "player", "Make the first move.")
+    Plan := CommandAction(Move)
+    Uncertain := SemanticProposal(Request, Move, (), 0.79)
+    Held := PreviewSemantic(Uncertain, 0.80, ())
+    Must Held.Status == "Productive_Stall" and Held.Question != "" Else "Missing question."
+    Must Held.Decision == Null Else "Evaluated an incomplete plan."
+    Revised := ClarifySemantic(Held, "Yes, " + Move)
+    Must Revised.RequestId == Request.RequestId and Revised.Utterance == Request.Utterance Else "Lost intent."
+    Must Revised.Replies.At(0).Question == Held.Question and Request.Replies.Length() == 0 Else "Lost history."
+
+    Open := SemanticProposal(Revised, Move, Plan, 1, Assumptions = ["The first move is still wanted."])
+    Must ReviewSemantic(Open, 0.80).Status == "Productive_Stall" Else "Ignored assumption."
+    Pending := SemanticProposal(Revised, Move, Plan, 1, Objects = ["draft object"],
+                                Relations = ["draft relation"], Invocation = "Play(Move)", Question = "Proceed?")
+    Saved := ReviewSemantic(Pending, 0.80)
+    Must Saved.Status == "Productive_Stall" and Saved.Draft == Pending Else "Lost a pending draft."
+    Draft := SemanticProposal(Revised, Move, Plan, 0.80)
+    Must ReviewSemantic(Draft, 0.80).Status == "NeedsValidation" Else "Threshold must be inclusive."
+    Ready := PreviewSemantic(Draft, 0.80, Plan)
+    Must Ready.Status == "Ready" and Ready.Decision.Allowed Else "Expected an available move."
+    Other := CommandAction("unavailable")
+    Mismatch := Try { PreviewSemantic(Draft, 0.80, Other) } On_Stall { "rejected" }
+    Must Mismatch == "rejected" Else "Accepted a substituted plan."
+    Denied := PreviewSemantic(SemanticProposal(Request, "Unavailable move", Other, 1), 0.80, Other)
+    Must Denied.Status == "Blocked" and not Denied.Decision.Allowed Else "Ignored the world."
+    Invalid := Try { ReviewSemantic(Draft, 1.01) } On_Stall { "rejected" }
+    Must Invalid == "rejected" Else "Invalid threshold."
+    BadScore := Try { SemanticProposal(Request, Move, Plan, -0.1) } On_Stall { "rejected" }
+    Must BadScore == "rejected" Else "Invalid confidence."
+    Must Before == Initialize() Else "Semantic review changed the world."
+    "PASS | " + Before.World
+}
+
+// Call in Farm Haven before gathering wood, after gathering, and with a broken
+// hammer. The literal plan stands in for the result of isolated source validation.
+Function PreviewFenceRequest() -> Record : Read {
+    Request := SemanticRequest("fence-1", "player", "Build a wooden fence around the pasture.")
+    First := SemanticProposal(Request, "Fence the pasture", (), 0.79, Question = "Where should the wood come from?")
+    Held := ReviewSemantic(First, 0.80)
+    Revised := ClarifySemantic(Held, "Use the barn.")
+    Plan := (
+        Actor = "player", Choice = "build", Object = "fence",
+        Placement = "around", Site = "pasture", Material = "wood", Source = "barn"
+    )
+    Draft := SemanticProposal(Revised, "Fence the pasture with barn wood", Plan, 0.80)
+    PreviewSemantic(Draft, 0.80, Plan)
+}

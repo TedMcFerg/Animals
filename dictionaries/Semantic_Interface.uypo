@@ -1,0 +1,66 @@
+// Read-only exchange between a language processor and World_Interface.
+// The host owns request IDs, the threshold, pending turns and source validation.
+Dictionary Semantic_Interface {
+    Version = "0.1.0"
+    Mode = Strict
+
+    Function SemanticRequest(RequestId: Text, Actor: Text, Utterance: Text) -> Record : Read {
+        Must RequestId.Trim() != "" and Actor.Trim() != "" Else "Missing request ID or actor."
+        Must Utterance.Trim() != "" Else "Missing player request."
+        (RequestId = RequestId, Actor = Actor, Utterance = Utterance, Replies = [])
+    }
+
+    // A plan may be incomplete while a question is open. Objects and Relations
+    // contain draft source strings. Nothing in this dictionary evaluates source.
+    Function SemanticProposal(Request: Record, Interpretation: Text, Plan: Record, Confidence: Number,
+                              Assumptions: List = [], Objects: List = [], Relations: List = [],
+                              Question: Text = "", Invocation: Text = "") -> Record : Read {
+        Must Confidence >= 0 and Confidence <= 1 Else "Confidence outside [0, 1]."
+        (
+            Request = Request, Interpretation = Interpretation, Plan = Plan,
+            Confidence = Confidence, Assumptions = Assumptions,
+            Objects = Objects, Relations = Relations, Invocation = Invocation,
+            Question = Question.Trim()
+        )
+    }
+
+    Function ReviewSemantic(Draft: Record, Threshold: Number) -> Record : Read {
+        Must Threshold >= 0 and Threshold <= 1 Else "Threshold outside [0, 1]."
+        Must Draft.Confidence >= 0 and Draft.Confidence <= 1 Else "Confidence outside [0, 1]."
+        Question := Draft.Question.Trim()
+        If Question == "" and Draft.Interpretation.Trim() == "" {
+            Question = "What would you like to accomplish?"
+        }
+        If Question == "" and Draft.Assumptions.Length() > 0 {
+            Question = "Can you confirm this assumption? " + Draft.Assumptions.At(0)
+        }
+        If Question == "" and Draft.Confidence < Threshold {
+            Question = "Is this what you meant? " + Draft.Interpretation
+        }
+        Status := If Question == "" { "NeedsValidation" } Else { "Productive_Stall" }
+        (
+            RequestId = Draft.Request.RequestId, Status = Status, Draft = Draft,
+            Threshold = Threshold, Question = Question, Decision = Null
+        )
+    }
+
+    Function ClarifySemantic(Review: Record, Answer: Text) -> Record : Read {
+        Must Review.Status == "Productive_Stall" Else "No question pending."
+        Must Answer.Trim() != "" Else "Missing clarification."
+        Request := Review.Draft.Request
+        Reply := (Question = Review.Question, Answer = Answer.Trim())
+        Request.Set("Replies", Request.Replies.Append(Reply))
+    }
+
+    // Pass only a host-checked plan, produced in isolation for a new relation.
+    // Recheck the gate and match the entire plan before asking the world.
+    Function PreviewSemantic(Draft: Record, Threshold: Number, CheckedPlan: Record) -> Record : Read {
+        Review := ReviewSemantic(Draft, Threshold)
+        If Review.Status == "Productive_Stall" { Return Review }
+        Must CheckedPlan == Draft.Plan Else "Validated plan differs from proposal."
+        Must CheckedPlan.Actor == Draft.Request.Actor Else "Actor differs from request."
+        Decision := Evaluate(CheckedPlan)
+        Status := If Decision.Allowed { "Ready" } Else { "Blocked" }
+        Review.Set("Status", Status).Set("Decision", Decision)
+    }
+}

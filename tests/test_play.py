@@ -74,6 +74,33 @@ class ProcessorTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.save = Path(tmp.name) / "game.db"
 
+    def test_semantic_interface(self):
+        for world in ("bell", "farm", "Farm_Haven"):
+            with self.subTest(world=world), open_world(play.world_path(world), None) as game:
+                game._load(Path(__file__).with_name("semantic.uypo"))
+                self.assertEqual(game._call("CheckSemantic()"), "PASS | " + game.view()["World"])
+
+    def test_semantic_fence_checks_live_state(self):
+        with open_world(MANIFEST, self.save) as game:
+            game._load(Path(__file__).with_name("semantic.uypo"))
+            before = game.view()
+            result = game._call("PreviewFenceRequest()")
+            self.assertEqual(result["Status"], "Blocked")
+            self.assertFalse(result["Decision"]["Requirements"]["EnoughWood"])
+            self.assertEqual(result["Draft"]["Request"]["Replies"][0]["Answer"], "Use the barn.")
+            self.assertEqual(game.view(), before)
+            for move in ("go barn", "go forest", "gather wood"):
+                game.play(move)
+            self.assertEqual(game._call("PreviewFenceRequest()")["Status"], "Ready")
+            game._call("Hammer.Wear(100)")
+        with open_world(None, self.save) as game:
+            result = game._call("PreviewFenceRequest()")
+            self.assertEqual(result["Status"], "Blocked")
+            self.assertFalse(result["Decision"]["Requirements"]["Able"])
+            facts = game.view()["Construction"]
+            self.assertEqual(facts["Barn"]["Wood"], 8)
+            self.assertIsNone(facts["Pasture"]["Enclosure"])
+
     def test_preview_and_resume(self):
         with open_world(play.world_path("farm"), self.save) as session:
             before = session.view()

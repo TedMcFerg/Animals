@@ -10,7 +10,8 @@
     "dictionaries/Material_Dictionary.uypo",
     "dictionaries/Agent_Dictionary.uypo",
     "dictionaries/Action_Dictionary.uypo",
-    "dictionaries/World_Interface.uypo"
+    "dictionaries/World_Interface.uypo",
+    "dictionaries/Semantic_Interface.uypo"
   ],
   "entry_function": "Initialize",
   "capabilities": {
