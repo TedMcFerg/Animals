@@ -1,4 +1,4 @@
-// A new game. Load once into a fresh workspace.
+// Load once into a fresh workspace.
 Structure Farm {
     Day : Number = 1
     Feed : Number = 3
@@ -13,11 +13,29 @@ Structure Animal {
     FedDay : Number = 0
 }
 
-Relation Animal.Feed() -> Text : Write {
+Haven := Farm.New()
+Bess := Animal.New(Home = Haven, Name = "Bess", Species = "cow")
+Pip := Animal.New(Home = Haven, Name = "Pip", Species = "hen")
+
+Relation Farm.Outcome() -> Text : Read {
+    If Self.Day < 3 { "playing" }
+    Else If Self.Milk >= 1 and Self.Eggs >= 2 { "won" }
+    Else { "lost" }
+}
+
+// The menu and the mutation use the same checks.
+Relation Animal.FeedBlock() -> Text : Read {
     F := Self.Home
-    Must F.Day < 3 Else "The ferry has arrived."
-    Must Self.FedDay < F.Day Else "Already fed today."
-    Must F.Feed > 0 Else "The feed bin is empty."
+    If F.Outcome() != "playing" { "The ferry has arrived." }
+    Else If Self.FedDay >= F.Day { "Already fed today." }
+    Else If F.Feed <= 0 { "The feed bin is empty." }
+    Else { "" }
+}
+
+Relation Animal.Feed() -> Text : Write {
+    Reason := Self.FeedBlock()
+    Must Reason == "" Else Reason
+    F := Self.Home
     F.Feed = F.Feed - 1
     Self.FedDay = F.Day
     Self.Name + " eats. Rations left: " + F.Feed.To_Text()
@@ -31,25 +49,35 @@ Relation Animal.Status() -> Text : Read {
     }
 }
 
-Haven := Farm.New()
-Bess := Animal.New(Home = Haven, Name = "Bess", Species = "cow")
-Pip := Animal.New(Home = Haven, Name = "Pip", Species = "hen")
-
 Function Look() -> Text : Read {
     Summary := "Farm Haven | Day " + Haven.Day.To_Text() + " | Feed " + Haven.Feed.To_Text() + " | Milk " + Haven.Milk.To_Text() + " | Eggs " + Haven.Eggs.To_Text()
-    If Haven.Day == 3 {
-        If Haven.Milk >= 1 and Haven.Eggs >= 2 {
-            Summary + " | The ferryman takes the order. You made it!"
-        } Else {
-            Summary + " | The ferry leaves without the order."
-        }
-    } Else {
-        Summary + " | " + Bess.Status() + ", " + Pip.Status()
+    When Haven.Outcome() {
+        "won" => Summary + " | The ferryman takes the order. You made it!"
+        "lost" => Summary + " | The ferry leaves without the order."
+        Else => Summary + " | " + Bess.Status() + ", " + Pip.Status()
     }
 }
 
+Function Perceive() -> Record : Read {
+    Actions := []
+    If Bess.FeedBlock() == "" { Actions = Actions.Append("feed bess") }
+    If Pip.FeedBlock() == "" { Actions = Actions.Append("feed pip") }
+    If Haven.Outcome() == "playing" { Actions = Actions.Append("sleep") }
+    (
+        World = "Farm Haven",
+        Status = Haven.Outcome(),
+        Goal = "Deliver 1 milk and 2 eggs by day 3. Feed Bess the cow for milk or Pip the hen for an egg. Sleep to collect.",
+        Scene = Look(),
+        Actions = Actions,
+        State = (
+            Day = Haven.Day, Feed = Haven.Feed, Milk = Haven.Milk, Eggs = Haven.Eggs,
+            BessFed = Bess.FedDay == Haven.Day, PipFed = Pip.FedDay == Haven.Day
+        )
+    )
+}
+
 Function Sleep() -> Text : Write {
-    Must Haven.Day < 3 Else "The ferry has already left."
+    Must Haven.Outcome() == "playing" Else "The ferry has already left."
     CowNews := If Bess.FedDay == Haven.Day {
         Haven.Milk = Haven.Milk + 1
         "Bess gives a jug of milk."
@@ -72,6 +100,6 @@ Function Play(Command: Text) -> Text : Write {
         "feed bess" => Bess.Feed()
         "feed pip" => Pip.Feed()
         "sleep" => Sleep()
-        Else => "Deliver 1 milk and 2 eggs by day 3. Feed Bess the cow for milk or Pip the hen for an egg. Sleep to collect. Commands: look, feed bess, feed pip, sleep."
+        Else => Perceive().Goal + " Commands: " + ["look", "help"].Concat(Perceive().Actions).Join(", ") + "."
     }
 }

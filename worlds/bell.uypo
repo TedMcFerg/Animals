@@ -9,6 +9,17 @@ Function Look() -> Text : Read {
     "Bell tower | Rings " + Tower.Rings.To_Text()
 }
 
+Function Perceive() -> Record : Read {
+    (
+        World = "Bell tower",
+        Status = "playing",
+        Goal = "Ring the bell as often as you like.",
+        Scene = Look(),
+        Actions = ["ring"],
+        State = (Rings = Tower.Rings)
+    )
+}
+
 Function Ring() -> Text : Write {
     Tower.Rings = Tower.Rings + 1
     "Clang! " + Look()

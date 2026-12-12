@@ -1,34 +1,36 @@
 # One file per world
 
-Each .uypo file is a complete program. Load one into a fresh workspace, then call
-`Play("help")` or `Play("look")`. Each turn takes one text command and returns
-text or a Uypocode stall. The world defines its own verbs, state and rules.
+Load one world in a fresh workspace. Call `Perceive()` to discover what's
+happening and `Play(command)` to act. The same two calls work in both games.
 
-## Start a game
+## Start a farm
 
-Use a separate installation of a compatible Uypocode v6 processor. These
-examples use the Python Uypocessor CLI with Lark and Rich installed. From the
-Animals repository root, substitute the path to your processor.
+From the Animals repository root, substitute the path to your installed
+Uypocode v6 processor. These examples use the Python Uypocessor CLI with
+Lark and Rich installed. The checks run offline.
 
 ```sh
 python /path/to/processor.py --db farm.db --load worlds/farm.uypo --no-ollama --no-sweep
 ```
 
 The ferry arrives on day three. You have three rations and two nights to fill
-an order for one jug of milk and two eggs. Each animal can eat once per day.
-Try these calls at the processor prompt.
+an order for one jug of milk and two eggs. Each animal can eat once a day.
+The game advances overnight when you choose sleep.
 
 ```uypocode
-Play("help")
-Play("look")
+Perceive()
 Play("feed pip")
+Perceive().Actions
 Play("feed bess")
 Play("sleep")
 Play("look")
 ```
 
-Type `:quit` to exit. **Resume without --load** so the initial bindings
-do not replace your current farm. Use a new database filename for a new game.
+After the first feeding, the choices are `["feed bess", "sleep"]`. Try
+feeding Pip again that day and the farm returns a stall without spending feed.
+
+Type `:quit` to exit. **Resume without --load** to preserve the current game.
+The file creates new objects on load. Use a new database name for a new game.
 
 ```sh
 python /path/to/processor.py --db farm.db --no-ollama --no-sweep
@@ -40,22 +42,63 @@ python /path/to/processor.py --db farm.db --no-ollama --no-sweep
 python /path/to/processor.py --db bell.db --load worlds/bell.uypo --no-ollama --no-sweep
 ```
 
-Try `Play("ring")` twice, then `Play("look")`. The tower should show two rings.
-The farm save stays separate. Load individual files because both declare Play
-and Look.
+Try `Play("ring")` twice, then `Perceive().State.Rings`. Expect 2. Keep
+one world per workspace because they export the same functions.
 
-## Swap processors
+## Call either world
 
-Use the other processor's own load command and give it the same source file.
-It needs to evaluate v6 structures, instance references, relations, functions,
-guards, conditionals, text methods and top-level bindings across calls.
-Only the Python Uypocessor has been tested. Its database and CLI flags are
-specific to that implementation. The worlds require no model calls. A language
-model can translate player requests into the same Play calls.
+A caller can take a turn without knowing any farm or tower commands.
 
-## Quick compatibility check
+```uypocode
+View := Perceive()
+If View.Actions.Length() > 0 { Play(View.Actions.At(0)) } Else { View.Scene }
+Perceive()
+```
 
-With a fresh farm, feed Pip twice on day one. The second call should stall and
-leave two rations. Feed Bess and sleep. Expect day 2, one ration, one milk and
-one egg. Feed Pip and sleep to complete the order. With a new farm, sleep twice
-without feeding to see the missed ferry order.
+This example picks the first move. A player or language model can choose any
+entry from the current list. A host can pass that selection as text to
+`Play` and read a fresh view after the turn. There is no model call inside
+either world.
+
+| Field from Perceive() | Meaning |
+| --- | --- |
+| World | Display name |
+| Goal | Instructions for the player |
+| Status | playing, won or lost |
+| Scene | Same description as Play("look") |
+| Actions | Currently legal moves that change state. Empty after the game ends. |
+| State | World-specific values, such as Feed or Rings |
+
+`Perceive()`, `Play("look")` and `Play("help")` leave game state unchanged.
+Commands ignore casing and surrounding spaces. Unknown commands show help.
+A blocked move returns a stall. Load handles initialization and each world
+decides when time advances.
+
+## Check a processor
+
+Use the processor's own loader and a disposable workspace. Load the world
+first and the test file second. Call the named check at the prompt.
+Each row needs a separate fresh workspace because the checks play moves.
+
+| World | Test file | Call | Expected result |
+| --- | --- | --- | --- |
+| worlds/farm.uypo | tests/world.uypo | CheckWorld() | PASS with feed bess |
+| worlds/bell.uypo | tests/world.uypo | CheckWorld() | PASS with ring |
+| worlds/farm.uypo | tests/farm.uypo | CheckDelivery() | PASS with order delivered |
+| worlds/farm.uypo | tests/farm.uypo | CheckMissedFerry() | PASS with ferry missed |
+
+For example, start the shared check with the Python processor.
+
+```sh
+python /path/to/processor.py --db check-farm.db --load worlds/farm.uypo --load tests/world.uypo --no-ollama --no-sweep
+```
+
+Then enter `CheckWorld()`. A stall identifies a failed check. The shared
+check assumes a new game has at least one legal move that changes State.
+
+The worlds use v6 structures, references, relations, functions, guards,
+records, lists, text methods and persistent bindings. The checks passed
+on two revisions of the Python Uypocessor with the same parser and workspace
+modules. Other implementations may have different startup options and save
+formats. For an older save from before Perceive was introduced, use the
+original Play calls or start a fresh game to try the new interface.

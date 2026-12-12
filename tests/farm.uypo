@@ -1,0 +1,29 @@
+// Each check needs its own freshly loaded farm.
+Function CheckDelivery() -> Text : Write {
+    Must Perceive().State.Day == 1 Else "Start a fresh farm"
+    Play(" FEED PIP ")
+    Must Perceive().State.Feed == 2 Else "Wrong ration count"
+    Must Perceive().Actions == ["feed bess", "sleep"] Else "Pip still listed"
+    Play("feed bess")
+    Play("sleep")
+    Morning := Perceive()
+    Must Morning.State.Day == 2 Else "Expected day two"
+    Must Morning.State.Milk == 1 and Morning.State.Eggs == 1 Else "Produce missing"
+    Must Morning.Actions == ["feed bess", "feed pip", "sleep"] Else "Feed choices did not reset"
+    Play("feed pip")
+    Must Perceive().Actions == ["sleep"] Else "Empty feed bin still offers food"
+    Play("sleep")
+    Must Perceive().Status == "won" Else "The order was complete"
+    Must Perceive().Actions == [] Else "The ferry has left"
+    "PASS | order delivered"
+}
+
+Function CheckMissedFerry() -> Text : Write {
+    Must Perceive().State.Day == 1 Else "Start a fresh farm"
+    Play("sleep")
+    Play("sleep")
+    EndState := Perceive()
+    Must EndState.Status == "lost" Else "An empty order should lose"
+    Must EndState.Actions == [] Else "The ferry has left"
+    "PASS | ferry missed"
+}

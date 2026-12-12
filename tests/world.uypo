@@ -1,0 +1,19 @@
+// Load this after either world in a disposable workspace. Call CheckWorld().
+Function CheckWorld() -> Text : Write {
+    Before := Perceive()
+    Must Before.World != "" Else "World name is missing"
+    Must Before.Status == "playing" Else "Expected a new game"
+    Must Before.Goal != "" Else "No goal"
+    Must Before.Scene == Play("look") Else "Look and Perceive disagree"
+    Must Play("help") != "" Else "No help"
+    Must Perceive() == Before Else "Reading changed the world"
+    Must Before.Actions.Length() > 0 Else "No opening move"
+    First := Before.Actions.At(0)
+    Reply := Play(First)
+    After := Perceive()
+    Must Reply != "" Else "No action result"
+    Must After.World == Before.World Else "World changed"
+    Must After.State != Before.State Else "Opening move had no effect"
+    Must After.Scene == Play("look") Else "Scene is stale"
+    "PASS | " + After.World + " | " + First + " | " + Reply
+}
