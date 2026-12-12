@@ -1,0 +1,56 @@
+// Calls use the live view from Perceive(). No proposal can choose its own
+// price, grant a skill, or supply a previous evaluation as authorization.
+// Confidence and Productive_Stall belong to the processor before Apply.
+Dictionary Action_Dictionary {
+    Version = "0.1.0"
+    Mode = Strict
+
+    Function CommandAction(Command: Text) -> Record : Read {
+        (Actor = "player", Choice = "play", Command = Command.Trim().Lower())
+    }
+
+    Function DescribeCommand(Proposal: Record, View: Record) -> Record : Read {
+        Command := Proposal.Command.Trim().Lower()
+        Must Command != "" Else "Missing command."
+        Listed := View.Actions.Contains(Command)
+        Query := Command == "look" or Command == "help"
+        Duration := If Command == "sleep" { 1 } Else { 0 }
+        Inputs := []
+        If Command.Starts_With("feed ") and View.State.Has("Feed") {
+            Inputs = [Supply("feed", View.World, View.State.Feed, 1)]
+        }
+        (
+            Actor = Proposal.Actor, Intent = "play", Target = Command,
+            Location = View.World, Inputs = Inputs, Instruments = [],
+            Requirements = (Available = Listed or Query),
+            Duration = Duration, Consequences = (AdvancesDay = Duration == 1),
+            Allowed = Listed or Query
+        )
+    }
+
+    // Accept the same plan record returned by a generated Farmer relation.
+    // The active world supplies CheckBuild, Build, and the Construction view.
+    Function DescribeBuild(Plan: Record, View: Record) -> Record : Read {
+        Must View.Has("Construction") Else "This world does not support construction."
+        Facts := View.Construction
+        Checks := CheckBuild(Plan)
+        Stock := Supply(Plan.Material, Plan.Source, Facts.Barn.Wood, Checks.Cost)
+        Must Stock.Enough == Checks.EnoughWood Else "Stock and world checks disagree."
+        (
+            Actor = Plan.Actor, Intent = Plan.Choice, Target = Plan.Object,
+            Location = Plan.Site, Inputs = [Stock], Instruments = [],
+            Requirements = Checks, Duration = 0,
+            Consequences = (Placement = Plan.Placement, WoodUsed = Checks.Cost),
+            Allowed = Checks.EnoughWood and Checks.SiteFits and Checks.Able
+        )
+    }
+
+    Function DescribeAction(Proposal: Record, View: Record) -> Record : Read {
+        Must Proposal.Actor == "player" Else "Unknown actor."
+        When Proposal.Choice {
+            "play" => DescribeCommand(Proposal, View)
+            "build" => DescribeBuild(Proposal, View)
+            Else => Stall(Reason = "Unknown_Action", Detail = "No rule for this action.")
+        }
+    }
+}

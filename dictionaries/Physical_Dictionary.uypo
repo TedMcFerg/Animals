@@ -1,0 +1,79 @@
+// Physical quantities are per unit. Null means unmeasured, including mass.
+// Names are unique within a world. Container is the direct parent, Location
+// is the surrounding place. Adjacent lists neighboring object names.
+Dictionary Physical_Dictionary {
+    Version = "0.1.0"
+    Mode = Strict
+
+    Structure PhysicalObject {
+        Name : Text
+        Material : Text
+        Quantity : Number = 1
+        UnitMassKg : Number? = Null
+        LengthM : Number? = Null
+        WidthM : Number? = Null
+        HeightM : Number? = Null
+        Durability : Number = 100
+        Location : Text
+        Container : Text? = Null
+        Owner : Text? = Null
+        Adjacent : List = []
+    }
+
+    Relation PhysicalObject.Validate() -> Boolean : Read {
+        Must Self.Name.Trim() != "" and Self.Material.Trim() != "" Else "Missing identity or material."
+        Must Self.Location.Trim() != "" Else "Missing location."
+        Must Self.Quantity >= 0 Else "Negative quantity."
+        Must Self.Durability >= 0 and Self.Durability <= 100 Else "Durability must be between 0 and 100."
+        Must Self.UnitMassKg == Null or Self.UnitMassKg >= 0 Else "Negative unit mass."
+        Must Self.LengthM == Null or Self.LengthM >= 0 Else "Negative length."
+        Must Self.WidthM == Null or Self.WidthM >= 0 Else "Negative width."
+        Must Self.HeightM == Null or Self.HeightM >= 0 Else "Negative height."
+        Must Self.Container != Self.Name Else "An object cannot contain itself."
+        Must not Self.Adjacent.Contains(Self.Name) Else "An object cannot neighbor itself."
+        True
+    }
+
+    Relation PhysicalObject.MassKg() -> Number : Read {
+        Self.Validate()
+        Must Self.UnitMassKg != Null Else "Unit mass is unknown."
+        Self.Quantity * Self.UnitMassKg
+    }
+
+    // Volume of one rectangular bounding box, in cubic meters.
+    Relation PhysicalObject.UnitVolumeM3() -> Number : Read {
+        Self.Validate()
+        Must Self.LengthM != Null and Self.WidthM != Null and Self.HeightM != Null Else "Dimensions are incomplete."
+        Self.LengthM * Self.WidthM * Self.HeightM
+    }
+
+    Relation PhysicalObject.Contains(Item: PhysicalObject) -> Boolean : Read {
+        Self.Validate()
+        Item.Validate()
+        Item.Container == Self.Name and Item.Location == Self.Location
+    }
+
+    Relation PhysicalObject.AdjacentTo(Other: PhysicalObject) -> Boolean : Read {
+        Self.Validate()
+        Other.Validate()
+        Self.Adjacent.Contains(Other.Name) or Other.Adjacent.Contains(Self.Name)
+    }
+
+    Relation PhysicalObject.OwnedBy(Actor: Text) -> Boolean : Read {
+        Self.Owner != Null and Self.Owner == Actor
+    }
+
+    // Shared by stock objects and world records. A preview never creates
+    // another inventory or reserves material.
+    Function Supply(Material: Text, Source: Text, Available: Number, Needed: Number) -> Record : Read {
+        Must Material.Trim() != "" and Source.Trim() != "" Else "Missing material or source."
+        Must Available >= 0 and Needed > 0 Else "Invalid supply quantities."
+        (Material = Material, Source = Source, Available = Available, Needed = Needed, Enough = Available >= Needed)
+    }
+
+    Relation PhysicalObject.SupplyFor(Needed: Number) -> Record : Read {
+        Self.Validate()
+        Must Self.Durability > 0 Else "Material is unusable."
+        Supply(Self.Material, Self.Name, Self.Quantity, Needed)
+    }
+}

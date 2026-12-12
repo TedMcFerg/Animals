@@ -1,0 +1,67 @@
+// Load a single world and all three files in dictionaries/. For example,
+// python processor.py --db new.db --load worlds/farm.uypo --load dictionaries
+// For processors without directory loading, load Physical_Dictionary,
+// Action_Dictionary and World_Interface in that order after the world.
+// Resume an existing save by reopening the workspace without --load.
+// Initialize() reads the loaded game. Never reload a world to resume a save.
+//
+// Initialize()
+// World.Perceive("player")
+// Inspect(Bess)
+// Evaluate(CommandAction("feed pip"))
+// Apply(CommandAction("feed pip"))
+// Tick(1)
+//
+// With a separately generated build relation, the same entry points accept
+// Evaluate(Player.BuildFence("pasture", "barn")) and Apply with that plan.
+// The processor must resolve confidence and validate new relations first.
+Dictionary World_Interface {
+    Version = "0.1.0"
+    Mode = Strict
+
+    Structure WorldAccess : Read_Only {
+        Observer : Text = "player"
+    }
+
+    // Keep the world's original Perceive() binding. Both demo worlds have
+    // one observer. Reject other viewpoints rather than exposing their data.
+    Relation WorldAccess.Perceive(Observer: Text) -> Record : Read {
+        Must Observer == Self.Observer Else "Unknown observer."
+        Perceive()
+    }
+
+    Function Initialize() -> Record : Read {
+        View := World.Perceive("player")
+        Must View.World != "" Else "World has no name."
+        Must View.Has("Status") and View.Has("Actions") and View.Has("State") Else "Incomplete world view."
+        View
+    }
+
+    Function Inspect(Object: Any) -> Record : Read {
+        Object.Inspect()
+    }
+
+    // Evaluate is read-only. Apply repeats the checks on current state.
+    Function Evaluate(Proposal: Record) -> Record : Read {
+        DescribeAction(Proposal, World.Perceive("player"))
+    }
+
+    Function Apply(Proposal: Record) -> Text : Write {
+        Decision := Evaluate(Proposal)
+        Must Decision.Allowed Else "Action unavailable. Check Evaluate(Proposal).Requirements."
+        When Decision.Intent {
+            "play" => Play(Decision.Target)
+            "build" => Build(Proposal)
+            Else => Stall(Reason = "Unknown_Action", Detail = "No executor for this action.")
+        }
+    }
+
+    // One farm night is one tick. Reject larger requests before any change.
+    // Worlds without a sleep command, including the tower, cannot advance.
+    Function Tick(Duration: Number) -> Text : Write {
+        Must Duration == 1 Else "Advance one day per tick."
+        Apply(CommandAction("sleep"))
+    }
+}
+
+World := WorldAccess.New()
