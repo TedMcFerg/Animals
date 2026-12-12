@@ -1,0 +1,70 @@
+// World authors create agents. Nothing here replaces a world's Player binding.
+// State groups energy, inventory and intention for a single checked write.
+// Example: Ada := Agent.New(Name = "Ada", Location = "barn", Skills = (Joinery = 2))
+Dictionary Agent_Dictionary {
+    Version = "0.1.0"
+    Mode = Strict
+
+    Structure Agent {
+        Name : Text
+        Location : Text
+        LiftKg : Number = 0
+        MaxEnergy : Number = 100
+        State : Record = (Energy = 100, Inventory = (), Intention = Null)
+        Skills : Record = ()
+        Knowledge : List = []
+        Permissions : List = []
+        Relationships : Record = ()
+    }
+
+    Relation Agent.Validate() -> Boolean : Read {
+        Must Self.Name.Trim() != "" and Self.Location.Trim() != "" Else "An agent needs a name and location."
+        Must Self.LiftKg >= 0 and Self.MaxEnergy >= 0 Else "Invalid physical capacity."
+        Must Self.State.Energy >= 0 and Self.State.Energy <= Self.MaxEnergy Else "Energy outside capacity."
+        Self.State.Inventory.Values().Each(Count) {
+            Must Count >= 0 Else "Negative inventory."
+        }
+        Self.Skills.Values().Each(Level) {
+            Must Level >= 0 Else "Negative skill level."
+        }
+        True
+    }
+
+    Relation Agent.Knows(Topic: Text) -> Boolean : Read {
+        Self.Knowledge.Contains(Topic)
+    }
+
+    Relation Agent.SkillLevel(Skill: Text) -> Number : Read {
+        If Self.Skills.Has(Skill) { Self.Skills.Get(Skill) } Else { 0 }
+    }
+
+    Relation Agent.HasPermission(Permission: Text) -> Boolean : Read {
+        Self.Permissions.Contains(Permission)
+    }
+
+    Relation Agent.Quantity(Item: Text) -> Number : Read {
+        Items := Self.State.Inventory
+        If Items.Has(Item) { Items.Get(Item) } Else { 0 }
+    }
+
+    // Relationships are directional. An unknown relationship makes no promise.
+    Relation Agent.RelationshipTo(Other: Text) -> Text? : Read {
+        If Self.Relationships.Has(Other) { Self.Relationships.Get(Other) } Else { Null }
+    }
+
+    // An intention records a choice. It neither spends resources nor grants permission.
+    Relation Agent.Choose(Intent: Text, Target: Text) -> Record : Write {
+        Must Intent.Trim() != "" and Target.Trim() != "" Else "Missing intent or target."
+        Choice := (Actor = Self.Name, Intent = Intent, Target = Target)
+        Self.State = Self.State.Set("Intention", Choice)
+        Choice
+    }
+
+    Relation Agent.Recover(Amount: Number) -> Number : Write {
+        Self.Validate()
+        Must Amount > 0 Else "Recovery must be positive."
+        Energy := (Self.State.Energy + Amount).Min(Self.MaxEnergy)
+        Self.State = Self.State.Set("Energy", Energy)
+        Energy
+    }
+}

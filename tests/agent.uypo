@@ -1,0 +1,37 @@
+// Load Agent_Dictionary, Action_Dictionary and this file, then call CheckAgent().
+// No world, model or generated relation is required.
+Function CheckAgent() -> Text : Write {
+    Ada := Agent.New(
+        Name = "Ada", Location = "barn", LiftKg = 15,
+        Knowledge = ["joinery"], Skills = (Joinery = 2),
+        Permissions = ["maintain"], Relationships = (Pip = "keeper"),
+        State = (Energy = 20, Inventory = (wood = 4, hammer = 1))
+    )
+    Job := ActionRule.New(
+        Intent = "repair", Target = "gate", Location = "barn",
+        Permission = "maintain", Topic = "joinery", Skill = "Joinery", Level = 2,
+        LiftKg = 15, EnergyCost = 20, Duration = 30,
+        Inputs = (wood = 3), Instruments = (hammer = 1)
+    )
+    Must Ada.RelationshipTo("Pip") == "keeper" Else "Missing relationship."
+    Must Ada.RelationshipTo("Bess") == Null Else "Invented relationship."
+    Ada.Choose("repair", "gate")
+    Before := Ada.State
+    Must Ada.Assess(Job).Allowed Else "Expected an eligible agent."
+    Must Ada.State == Before Else "Preview changed the agent."
+
+    // Conditions can change between preview and execution.
+    Ada.LiftKg = 10
+    Check := Ada.Assess(Job)
+    Must Check.Requirements.Knows and not Check.Requirements.Strong Else "Knowledge and strength must be independent."
+    Blocked := Try { Ada.SpendFor(Job) } On_Stall { "blocked" }
+    Must Blocked == "blocked" and Ada.State == Before Else "Blocked action spent resources."
+
+    Ada.LiftKg = 15
+    Ada.SpendFor(Job)
+    Must Ada.State.Energy == 0 and Ada.State.Intention == Null Else "Wrong energy or intention."
+    Must Ada.Quantity("hammer") == 1 and Ada.Quantity("wood") == 1 Else "Incorrect stock."
+    Must Ada.Assess(Job).Missing.wood == 2 Else "Incorrect shortage."
+    Must Ada.Recover(500) == Ada.MaxEnergy Else "Recovery exceeded capacity."
+    "PASS | readiness, blocked spending, tool retention and recovery"
+}

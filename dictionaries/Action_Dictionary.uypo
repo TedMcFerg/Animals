@@ -2,8 +2,85 @@
 // price, grant a skill, or supply a previous evaluation as authorization.
 // Confidence and Productive_Stall belong to the processor before Apply.
 Dictionary Action_Dictionary {
-    Version = "0.1.0"
+    Version = "0.2.0"
     Mode = Strict
+
+    // World-defined rules for agents. Use records of item names and quantities
+    // for consumable Inputs and reusable Instruments. Duration is in minutes.
+    // Example: Job := ActionRule.New(Intent = "repair", Target = "gate", Topic = "joinery")
+    // Ada.Choose("repair", "gate") then Ada.Assess(Job) or Ada.SpendFor(Job).
+    Structure ActionRule : Read_Only {
+        Intent : Text
+        Target : Text
+        Location : Text? = Null
+        Permission : Text? = Null
+        Topic : Text? = Null
+        Skill : Text? = Null
+        Level : Number = 0
+        LiftKg : Number = 0
+        EnergyCost : Number = 0
+        Inputs : Record = ()
+        Instruments : Record = ()
+        Duration : Number = 0
+        Consequences : Record = ()
+    }
+
+    Relation Agent.Assess(Rule: ActionRule) -> Record : Read {
+        Must Rule.Is(ActionRule) Else "Expected a world action rule."
+        Self.Validate()
+        Must Rule.Intent.Trim() != "" and Rule.Target.Trim() != "" Else "Missing action or target."
+        Must Rule.Level >= 0 and Rule.LiftKg >= 0 Else "Negative skill or lifting requirement."
+        Must Rule.Level == 0 or Rule.Skill != Null Else "Missing skill name."
+        Must Rule.Duration >= 0 and Rule.EnergyCost >= 0 Else "Negative time or energy cost."
+
+        // A tool kept after the action cannot also count as a consumed input.
+        Missing := ()
+        Rule.Inputs.Keys().Each(Item) {
+            Needed := Rule.Inputs.Get(Item)
+            Must Needed > 0 Else "Input quantities must be positive."
+            Short := Needed - Self.Quantity(Item)
+            If Short > 0 { Missing = Missing.Set(Item, Short) }
+        }
+        Rule.Instruments.Keys().Each(Tool) {
+            Count := Rule.Instruments.Get(Tool)
+            Must Count > 0 Else "Tool quantities must be positive."
+            Used := If Rule.Inputs.Has(Tool) { Rule.Inputs.Get(Tool) } Else { 0 }
+            Short := Count + Used - Self.Quantity(Tool)
+            If Short > 0 { Missing = Missing.Set(Tool, Short) }
+        }
+        Checks := (
+            Present = Rule.Location == Null or Rule.Location == Self.Location,
+            Permitted = Rule.Permission == Null or Self.HasPermission(Rule.Permission),
+            Knows = Rule.Topic == Null or Self.Knows(Rule.Topic),
+            Skilled = Rule.Skill == Null or Self.SkillLevel(Rule.Skill) >= Rule.Level,
+            Strong = Self.LiftKg >= Rule.LiftKg,
+            Rested = Self.State.Energy >= Rule.EnergyCost,
+            Equipped = Missing.Keys().Is_Empty()
+        )
+        (
+            Actor = Self.Name, Intent = Rule.Intent, Target = Rule.Target,
+            Location = Self.Location, Inputs = Rule.Inputs, Instruments = Rule.Instruments,
+            Requirements = Checks, Missing = Missing, EnergyCost = Rule.EnergyCost,
+            Duration = Rule.Duration, Consequences = Rule.Consequences,
+            Allowed = not Checks.Values().Contains(False)
+        )
+    }
+
+    // Debit only the agent's own supplies. World effects and clock progression
+    // belong to the world's executor. A preview is never accepted as a rule.
+    Relation Agent.SpendFor(Rule: ActionRule) -> Record : Write {
+        Must Self.State.Has("Intention") Else "Choose this action first."
+        Must Self.State.Intention == (Actor = Self.Name, Intent = Rule.Intent, Target = Rule.Target) Else "Choose this action first."
+        Decision := Self.Assess(Rule)
+        Must Decision.Allowed Else "Action blocked. Inspect Assess for missing requirements."
+        Items := Self.State.Inventory
+        Rule.Inputs.Keys().Each(Item) {
+            Items = Items.Set(Item, Items.Get(Item) - Rule.Inputs.Get(Item))
+        }
+        Energy := Self.State.Energy - Rule.EnergyCost
+        Self.State = Self.State.Set("Energy", Energy).Set("Inventory", Items).Set("Intention", Null)
+        Decision
+    }
 
     Function CommandAction(Command: Text) -> Record : Read {
         (Actor = "player", Choice = "play", Command = Command.Trim().Lower())

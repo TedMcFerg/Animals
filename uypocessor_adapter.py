@@ -6,7 +6,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 DICTIONARIES = Path(__file__).resolve().parent / "dictionaries"
-LOAD_ORDER = ("Physical_Dictionary", "Action_Dictionary", "World_Interface")
+LOAD_ORDER = ("Physical_Dictionary", "Agent_Dictionary", "Action_Dictionary", "World_Interface")
 
 
 def _result(row):
